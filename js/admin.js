@@ -1,6 +1,6 @@
 import {initCurriculum,loadCurriculum} from './curriculum.js?v=2';
 import {initAnnouncements,loadAnnouncements} from './announcements.js?v=2';
-import {initPeople,loadPeople,loadOccasions} from './people.js?v=3';
+import {initPeople,loadPeople,loadOccasions} from './people.js?v=4';
 import {sb, CATEGORIES, catOf, esc, renderHeader, requireAdmin} from './app.js';
 const $=id=>document.getElementById(id);
 const PERIOD={week:'أسبوعية',month:'شهرية',year:'سنوية',other:'أخرى'};

@@ -20,23 +20,23 @@ export async function loadPeople(){
 function renderPerson(){
   $('passwordOnce').classList.add('hidden');$('passwordValue').textContent='';
   const form=$('servantForm'),id=$('servantPicker').value,p=people.find(p=>p.id===id);
-  form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.elements.honorific.value=p?.honorific||'';form.elements.period_id.value=p?.period_id||'';form.elements.served_count.value=p?.served_count??'';form.elements.quota_paper.value='';form.elements.quota_supplies.value='';form.elements.per_paper.value='';form.elements.per_supplies.value='';$('servantUsage').textContent='';$('deleteServant').hidden=!p;$('resetUsage').hidden=!p;form.elements.reset_mode.value='weekly';
+  form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.elements.honorific.value=p?.honorific||'';form.elements.period_id.value=p?.period_id||'';form.elements.served_count.value=p?.served_count??'';form.elements.per_paper.value='';form.elements.per_supplies.value='';$('servantUsage').textContent='';$('deleteServant').hidden=!p;$('resetUsage').hidden=!p;form.elements.reset_mode.value='weekly';
   if(p)loadServantQuota(p.id);form.username.value=p?.username||'';form.username.readOnly=!!p;form.password.value='';form.password.required=!p;form.active.checked=p?.active??true;$('servantActive').hidden=!p;
   $('servantDays').innerHTML=days.map(d=>`<label class="service-day ${d===5?'friday':''}"><input type="checkbox" name="day" value="${d}" ${p?.allowed_days.includes(d)?'checked':''}>${DAYS[d]}</label>`).join('');
 }
 async function loadServantQuota(id){
   const usage=await sb.rpc('servant_usage',{p_servant:id});
-  const q=await sb.from('servant_quotas').select('category,max_units,per_child,period_id,reset_mode').eq('servant_id',id);
+  const q=await sb.from('servant_quotas').select('category,per_child,period_id,reset_mode').eq('servant_id',id);
   const p=people.find(x=>x.id===id);
   const rows=(q.data||[]).filter(x=>x.period_id===(p?.period_id||null));
   const f=$('servantForm');
   for(const row of rows){
-    if(row.category==='paper'){if(row.max_units!=null)f.elements.quota_paper.value=row.max_units;if(row.per_child!=null)f.elements.per_paper.value=row.per_child;}
-    if(row.category==='supplies'){if(row.max_units!=null)f.elements.quota_supplies.value=row.max_units;if(row.per_child!=null)f.elements.per_supplies.value=row.per_child;}
+    if(row.category==='paper'&&row.per_child!=null)f.elements.per_paper.value=row.per_child;
+    if(row.category==='supplies'&&row.per_child!=null)f.elements.per_supplies.value=row.per_child;
   }
   const used=usage.data||{};const served=p?.served_count??0;
   if(rows.length&&rows[0].reset_mode)$('servantForm').elements.reset_mode.value=rows[0].reset_mode;
-  const cap=(row)=>row.max_units!=null?row.max_units:(row.per_child!=null?Math.floor(row.per_child*served):null);
+  const cap=(row)=>row.per_child!=null?Math.floor(row.per_child*served):null;
   const bits=rows.map(row=>{const c=cap(row);if(c==null)return '';const u=(used[row.category]||0);const name=row.category==='paper'?'ورقيات':'مستهلكات';return `${name}: الحد ${c} · استخدم ${u} · باقي ${Math.max(c-u,0)}`;}).filter(Boolean);
   $('servantUsage').textContent=bits.length?bits.join(' — '):'';
 }
@@ -104,10 +104,10 @@ export function initPeople(){
         if(pr2.error)throw Error('served');
       }
       if(id&&periodId){
-        for(const [cat,flatField,perField] of [['paper','quota_paper','per_paper'],['supplies','quota_supplies','per_supplies']]){
-          const flat=f.elements[flatField].value.trim(), per=f.elements[perField].value.trim();
-          if(flat===''&&per===''){await sb.from('servant_quotas').delete().eq('servant_id',id).eq('period_id',periodId).eq('category',cat);continue;}
-          const up=await sb.from('servant_quotas').upsert({servant_id:id,period_id:periodId,category:cat,max_units:flat===''?null:Number(flat),per_child:per===''?null:Number(per),reset_mode:f.elements.reset_mode.value},{onConflict:'servant_id,period_id,category'});
+        for(const [cat,perField] of [['paper','per_paper'],['supplies','per_supplies']]){
+          const per=f.elements[perField].value.trim();
+          if(per===''){await sb.from('servant_quotas').delete().eq('servant_id',id).eq('period_id',periodId).eq('category',cat);continue;}
+          const up=await sb.from('servant_quotas').upsert({servant_id:id,period_id:periodId,category:cat,max_units:null,per_child:Number(per),reset_mode:f.elements.reset_mode.value},{onConflict:'servant_id,period_id,category'});
           if(up.error)throw Error('quota');
         }
       }
