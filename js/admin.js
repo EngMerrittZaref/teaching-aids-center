@@ -1,3 +1,4 @@
+import {initCurriculum,loadCurriculum} from './curriculum.js';
 import {initAnnouncements,loadAnnouncements} from './announcements.js';
 import {initPeople,loadPeople,loadOccasions} from './people.js';
 import {sb, CATEGORIES, catOf, esc, renderHeader, requireAdmin} from './app.js';
@@ -6,7 +7,7 @@ const PERIOD={week:'أسبوعية',month:'شهرية',year:'سنوية',other:'
 const dateFmt=new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Cairo'});
 const PAGE=100; let offset=0, generation=0, catalogue=[];
 const requestQuery=()=>{
-  let q=sb.from('requests').select('id,requester_name,period,needed_on,lesson,items,created_at').order('created_at',{ascending:false}).order('id');
+  let q=sb.from('requests').select('id,requester_name,period,needed_on,lesson,occasion_name,occasion_time,occasion_segment,sector,items,created_at').order('created_at',{ascending:false}).order('id');
   const lesson=$('lessonFilter').value.trim().replaceAll('\\','\\\\').replaceAll('%','\\%').replaceAll('_','\\_').replaceAll('*','');
   if(lesson)q=q.ilike('lesson',`%${lesson}%`);
   if($('filter').value)q=q.eq('period',$('filter').value);
@@ -21,7 +22,7 @@ function requestCard(r){
     const actions=(ACTION[i.state]||[]).map(([key,label])=>`<button type="button" class="btn line small line-action" data-request="${esc(r.id)}" data-line="${index}" data-next="${key}">${label}</button>`).join('');
     return `<li><strong>${esc(i.item_name)}</strong><p>القسم: ${esc(sectionName(i.category))} · العدد: ${esc(i.quantity??'لا يوجد')}</p><p><span class="badge">${esc(STATE[i.state])}</span>${HOLDS.has(i.state)?` · المحجوز: ${esc(i.quantity)}`:''}</p>${i.details?`<p dir="auto">${esc(i.details)}</p>`:''}${actions?`<div class="line-actions">${actions}</div>`:''}</li>`;
   }).join('');
-  return `<article class="req"><header><h3>${esc(r.lesson)}</h3><span class="when">${esc(dateFmt.format(new Date(r.created_at)))}</span></header><p>${esc(r.requester_name)} · ${esc(PERIOD[r.period])} · تاريخ الخدمة: <bdi>${esc(r.needed_on)}</bdi></p><ol class="req-items">${lines}</ol></article>`;
+  return `<article class="req"><header><h3>${esc(r.lesson)}</h3><span class="when">${esc(dateFmt.format(new Date(r.created_at)))}</span></header><p>${esc(r.requester_name)} · ${esc(PERIOD[r.period])} · تاريخ الخدمة: <bdi>${esc(r.needed_on)}</bdi></p>${r.occasion_name?`<p>المناسبة: ${esc(r.occasion_name)}${r.occasion_time?` · <bdi>${esc(r.occasion_time.slice(0,5))}</bdi>`:''}${r.sector?` · القطاع: ${esc(r.sector)}`:''}</p>${r.occasion_segment?`<p>الفقرة: ${esc(r.occasion_segment)}</p>`:''}`:''}<ol class="req-items">${lines}</ol></article>`;
 }
 async function takeAction(e){
   const button=e.target.closest('.line-action');if(!button)return;
@@ -85,7 +86,7 @@ async function download(){
     const all=await fetchAll(requestQuery());
     const current=await fetchAll(sb.from('items').select('id,available_copies').order('id'));
     const stock=new Map(current.map(i=>[i.id,i.available_copies]));
-    const rows=[['معرّف الطلب','رقم البند','تاريخ الإرسال','اسم الخادم','الفترة','تاريخ الخدمة','الدرس','القسم','الاحتياج','العدد','الحالة','المحجوز من الطلب','المتاح حاليًا','التفاصيل'],...all.flatMap(r=>r.items.map((i,index)=>[r.id,index+1,dateFmt.format(new Date(r.created_at)),r.requester_name,PERIOD[r.period],r.needed_on,r.lesson,sectionName(i.category),i.item_name,i.quantity??'لا يوجد',STATE[i.state],HOLDS.has(i.state)?i.quantity:0,stock.get(i.item_id),i.details]))];
+    const rows=[['معرّف الطلب','رقم البند','تاريخ الإرسال','اسم الخادم','الفترة','تاريخ الخدمة','الدرس','المناسبة','المعاد','الفقرة','القطاع','القسم','الاحتياج','العدد','الحالة','المحجوز من الطلب','المتاح حاليًا','التفاصيل'],...all.flatMap(r=>r.items.map((i,index)=>[r.id,index+1,dateFmt.format(new Date(r.created_at)),r.requester_name,PERIOD[r.period],r.needed_on,r.lesson,r.occasion_name,r.occasion_time,r.occasion_segment,r.sector,sectionName(i.category),i.item_name,i.quantity??'لا يوجد',STATE[i.state],HOLDS.has(i.state)?i.quantity:0,stock.get(i.item_id),i.details]))];
     const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
     const a=document.createElement('a');a.href=url;a.download='teaching-aids-requests.csv';a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);$('notice').textContent='';
   }catch{$('notice').textContent='تعذر تجهيز الملف.';}
@@ -160,9 +161,10 @@ async function saveItem(e){
 async function init(){
   if(!await requireAdmin())return;
   renderHeader('admin'); $('admin').classList.remove('hidden');
-  const tabs={items:'showItems',requests:'showRequests',lessonSummary:'showLessons',servants:'showServants',occasions:'showOccasions',announcements:'showAnnouncements'};
+  const tabs={items:'showItems',requests:'showRequests',lessonSummary:'showLessons',servants:'showServants',occasions:'showOccasions',announcements:'showAnnouncements',curriculum:'showCurriculum'};
   const show=id=>{for(const [section,button] of Object.entries(tabs)){$(section).classList.toggle('hidden',section!==id);$(button).classList.toggle('on',section===id);}};
-  initPeople();initAnnouncements();
+  initPeople();initAnnouncements();initCurriculum();
+  $('showCurriculum').onclick=()=>{show('curriculum');loadCurriculum();};
   $('showAnnouncements').onclick=()=>{show('announcements');loadAnnouncements();};
   $('showServants').onclick=()=>{show('servants');loadPeople();};
   $('showOccasions').onclick=()=>{show('occasions');loadOccasions();};

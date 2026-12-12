@@ -16,6 +16,12 @@ async function init(){
   form.requester_name.value=profile.full_name;
   const area=document.querySelector('#requestItems'), add=document.querySelector('#addItem');
   const notice=document.querySelector('#notice'), submit=form.querySelector('button[type=submit]');
+  const lessonPicker=document.querySelector('#lessonPicker'), customLesson=document.querySelector('#customLesson');
+  const {data:lessons,error:lessonError}=await sb.from('curriculum_lessons').select('id,period,title').eq('active',true).order('title').limit(1000);
+  if(lessonError){form.before('تعذر تحميل المنهج. حدّث الصفحة وحاول تاني.');return;}
+  const lessonChoice=()=>{const custom=lessonPicker.value==='free';customLesson.hidden=!custom;form.lesson.required=custom;};
+  const refreshLessons=()=>{lessonPicker.replaceChildren(new Option('اختار الدرس',''));for(const l of lessons)if(l.period===form.period.value)lessonPicker.add(new Option(l.title,l.id));lessonPicker.add(new Option('درس غير موجود في القائمة','free'));lessonChoice();};
+  form.period.addEventListener('change',refreshLessons);lessonPicker.addEventListener('change',lessonChoice);refreshLessons();
   const stock=new Map();
   const serviceChoices=document.querySelector('#serviceChoices');
   const moreDays=document.querySelector('#moreDays');
@@ -28,7 +34,7 @@ async function init(){
   const today=Object.fromEntries(cairo.formatToParts(new Date()).map(p=>[p.type,p.value]));
   const current=new Date(Date.UTC(Number(today.year),Number(today.month)-1,Number(today.day)));
   const originalToday=current.toISOString().slice(0,10);
-  const {data:occasions,error:occasionError}=await sb.from('service_occasions').select('day,label').gte('day',originalToday).order('day').limit(100);
+  const {data:occasions,error:occasionError}=await sb.from('service_occasions').select('day,label,starts_at,segment').gte('day',originalToday).order('day').limit(100);
   if(occasionError){form.before('تعذر تحميل المناسبات. حدّث الصفحة وحاول تاني.');return;}
   if(!allowed.size&&!occasions.length){form.before('لسه مفيش أيام خدمة متعيّنة لحسابك. كلم مسؤولة المركز عشان تضيف أيامك.');return;}
   const occasionDays=new Set(occasions.map(o=>o.day));
@@ -47,8 +53,11 @@ async function init(){
     current.setUTCDate(current.getUTCDate()+1);
   }
   const occasionTarget=document.querySelector('#occasionDates');
-  for(const event of occasions){const d=new Date(event.day+'T00:00:00Z');makeDate(occasionTarget,event.day,`${event.label} · ${labelDate.format(d)}`,d.getUTCDay()===5?'friday':'occasion');}
+  for(const event of occasions){const d=new Date(event.day+'T00:00:00Z');makeDate(occasionTarget,event.day,`${event.label} · ${labelDate.format(d)}${event.starts_at?' · '+event.starts_at.slice(0,5):''}${event.segment?' · الفقرة: '+event.segment:''}`,d.getUTCDay()===5?'friday':'occasion');}
   document.querySelector('#occasionChoices').hidden=!occasions.length;
+  const chosenDate=()=>form.querySelector('[name=needed_on]:checked')?.value;
+  const showSector=()=>{document.querySelector('#occasionSector').hidden=!occasionDays.has(chosenDate());};
+  form.addEventListener('change',e=>{if(e.target.name==='needed_on')showSector();});
   moreDays.hidden=serviceChoices.children.length<=6;
   moreDays.onclick=()=>{const extra=[...serviceChoices.children].slice(6);for(const day of extra)day.hidden=false;moreDays.hidden=true;extra[0]?.querySelector('input').focus();};
   async function loadStock(){
@@ -141,9 +150,9 @@ async function init(){
         }
         return {category:field('category').value,item_name,quantity,details:field('details').value.trim(),...(tracked?{item_id:tracked.id}:{})};
       });
-      const {error}=await sb.from('requests').insert({period:form.period.value,needed_on:form.querySelector('[name=needed_on]:checked')?.value,lesson:form.lesson.value.trim(),items});
+      const {error}=await sb.from('requests').insert({period:form.period.value,needed_on:chosenDate(),occasion_day:occasionDays.has(chosenDate())?chosenDate():null,sector:occasionDays.has(chosenDate())?form.sector.value.trim()||null:null,lesson:lessonPicker.value==='free'?form.lesson.value.trim():lessons.find(l=>l.id===lessonPicker.value)?.title,items});
       if(error) throw error;
-      form.reset();form.requester_name.value=profile.full_name;area.replaceChildren();
+      form.reset();showSector();refreshLessons();form.requester_name.value=profile.full_name;area.replaceChildren();
       try{await loadStock();line();}catch{form.querySelectorAll("button").forEach(b=>b.disabled=true);line();submit.dataset.stockFailed="true";}
       notice.textContent='تم إرسال طلبك بكل احتياجاته لمسؤولة المركز.';
     } catch(err){

@@ -222,3 +222,5 @@ input[type=url]{width:100%;border:1px solid var(--line);background:#fff;border-r
 .hero h1,.hero p{color:#fff}.card{border-top:4px solid var(--brand)}.card:nth-child(even){border-top-color:var(--gold)}
 .card .ico{background:var(--bg);border-radius:8px;padding:4px;width:max-content}
 .btn.gold{color:var(--ink);background:var(--gold-fill)}.story-hook,.story-close,.announcement{background:#fff3d5}
+input[type=time]{padding:10px;border:1px solid var(--line);border-radius:12px;font:inherit;color:var(--ink)}
+#occasionDates{grid-template-columns:1fr}

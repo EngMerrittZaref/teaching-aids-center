@@ -18,9 +18,9 @@ function renderPerson(){
   $('servantDays').innerHTML=days.map(d=>`<label class="service-day ${d===5?'friday':''}"><input type="checkbox" name="day" value="${d}" ${p?.allowed_days.includes(d)?'checked':''}>${DAYS[d]}</label>`).join('');
 }
 export async function loadOccasions(){
-  const {data,error}=await sb.from('service_occasions').select('day,label').order('day');
+  const {data,error}=await sb.from('service_occasions').select('day,label,starts_at,segment').order('day');
   if(error){$('occasionNotice').textContent='تعذر تحميل المناسبات.';return;}
-  $('occasionCards').innerHTML=data.map(o=>`<article class="req"><h3>${esc(o.label)}</h3><p><bdi>${esc(o.day)}</bdi></p><button type="button" class="btn line small" data-remove="${esc(o.day)}">حذف المناسبة</button></article>`).join('')||'<p>لسه مفيش مناسبات مشتركة.</p>';
+  $('occasionCards').innerHTML=data.map(o=>`<article class="req"><h3>${esc(o.label)}</h3><p><bdi>${esc(o.day)}</bdi>${o.starts_at?` · <bdi>${esc(o.starts_at.slice(0,5))}</bdi>`:''}</p>${o.segment?`<p>الفقرة: ${esc(o.segment)}</p>`:''}<button type="button" class="btn line small" data-remove="${esc(o.day)}">حذف المناسبة</button></article>`).join('')||'<p>لسه مفيش مناسبات مشتركة.</p>';
 }
 export function initPeople(){
   $('servantPicker').onchange=renderPerson;
@@ -39,7 +39,7 @@ export function initPeople(){
   };
   $('occasionForm').onsubmit=async e=>{
     e.preventDefault();const f=e.currentTarget,btn=f.querySelector('button');btn.disabled=true;
-    const {error}=await sb.from('service_occasions').upsert({day:f.day.value,label:f.elements.label.value.trim()});
+    const {error}=await sb.from('service_occasions').upsert({day:f.day.value,label:f.elements.label.value.trim(),starts_at:f.elements.starts_at.value,segment:f.elements.segment.value.trim()});
     $('occasionNotice').textContent=error?'تعذر حفظ المناسبة.':'تم حفظ المناسبة.';
     if(!error){f.reset();await loadOccasions();}btn.disabled=false;
   };

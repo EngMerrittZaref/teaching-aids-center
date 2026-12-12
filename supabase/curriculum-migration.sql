@@ -1,0 +1,10 @@
+begin;
+create table public.curriculum_lessons(id uuid primary key default gen_random_uuid(),period text not null check(period in ('week','month','year','other')),title text not null check(length(btrim(title)) between 1 and 160),active boolean not null default true);
+create unique index curriculum_unique_period_title on public.curriculum_lessons(period,lower(btrim(title)));
+alter table public.curriculum_lessons enable row level security;
+revoke all on public.curriculum_lessons from public,anon,authenticated;
+grant select,insert,update(active) on public.curriculum_lessons to authenticated;
+create policy members_curriculum_lessons on public.curriculum_lessons for select to authenticated using ((select private.is_member(true)) or (active and (select private.is_member(false))));
+create policy admin_curriculum_add on public.curriculum_lessons for insert to authenticated with check ((select private.is_member(true)));
+create policy admin_curriculum_archive on public.curriculum_lessons for update to authenticated using ((select private.is_member(true))) with check ((select private.is_member(true)));
+commit;

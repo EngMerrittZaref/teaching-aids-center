@@ -20,10 +20,10 @@ function refresh(){
     const file=SpreadsheetApp.getActiveSpreadsheet();
     if(!file)throw Error('Spreadsheet unavailable');
     const stock=new Map(data.stock.map(x=>[x.id,x]));
-    const lines=[['معرّف الطلب','البند','وقت الإرسال','الخادم','الفترة','تاريخ الخدمة','الدرس','القسم','العنصر','الكمية','الحالة','المحجوز','المتاح الآن','التفاصيل']];
+    const lines=[['معرّف الطلب','البند','وقت الإرسال','الخادم','الفترة','تاريخ الخدمة','الدرس','المناسبة','المعاد','الفقرة','القطاع','القسم','العنصر','الكمية','الحالة','المحجوز','المتاح الآن','التفاصيل']];
     const summary=new Map();
     for(const r of data.requests) r.items.forEach((x,index)=>{
-      lines.push([r.id,index+1,Utilities.formatDate(new Date(r.created_at),'Africa/Cairo','yyyy-MM-dd HH:mm'),r.requester_name,PERIODS[r.period],r.needed_on,r.lesson,SECTIONS[x.category],x.item_name,x.quantity??'لا يوجد',STATES[x.state],['pending','approved','handed_over'].includes(x.state)?x.quantity:0,stock.get(x.item_id)?.available??'',x.details]);
+      lines.push([r.id,index+1,Utilities.formatDate(new Date(r.created_at),'Africa/Cairo','yyyy-MM-dd HH:mm'),r.requester_name,PERIODS[r.period],r.needed_on,r.lesson,r.occasion_name,r.occasion_time,r.occasion_segment,r.sector,SECTIONS[x.category],x.item_name,x.quantity??'لا يوجد',STATES[x.state],['pending','approved','handed_over'].includes(x.state)?x.quantity:0,stock.get(x.item_id)?.available??'',x.details]);
       if(x.state==='cancelled')return;
       const key=JSON.stringify([r.lesson.trim().replace(/\s+/g,' ').toLowerCase(),x.item_id||x.category+'|'+x.item_name.trim().toLowerCase()]);
       if(!summary.has(key))summary.set(key,[r.lesson,SECTIONS[x.category],x.item_name,0,0]);
