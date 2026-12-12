@@ -33,7 +33,6 @@ create table public.items (
   category text not null references public.catalog_categories(key),
   title text not null check(length(trim(title)) between 1 and 120),
   description text check(length(description)<=1500),
-  stage text check(stage in ('ابتدائي','إعدادي','ثانوي','شباب')),
   occasion text check(length(occasion)<=120),
   status text not null default 'available' check(status in ('available','borrowed','maintenance')),
   copies int not null default 1 check(copies between 0 and 9999),
@@ -48,8 +47,8 @@ create table public.items (
 alter table public.items enable row level security;
 revoke all on public.items from public, anon, authenticated;
 grant select on public.items to authenticated;
-grant insert(category,title,description,stage,occasion,status,copies,image_paths,image_path,video_path,audio_path,video_link,sort_order),
-      update(category,title,description,stage,occasion,status,copies,image_paths,image_path,video_path,audio_path,video_link,sort_order) on public.items to authenticated;
+grant insert(category,title,description,occasion,status,copies,image_paths,image_path,video_path,audio_path,video_link,sort_order),
+      update(category,title,description,occasion,status,copies,image_paths,image_path,video_path,audio_path,video_link,sort_order) on public.items to authenticated;
 create policy members_read_items on public.items for select to authenticated using ((select private.is_member(false)));
 create policy admin_insert_items on public.items for insert to authenticated with check ((select private.is_member(true)));
 create policy admin_update_items on public.items for update to authenticated using ((select private.is_member(true))) with check ((select private.is_member(true)));

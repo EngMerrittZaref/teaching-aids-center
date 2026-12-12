@@ -1,11 +1,10 @@
-import { sb, CATEGORIES, STAGES, STATUS, catOf, esc, renderHeader, requireAuth, statusBadge } from './app.js';
+import { sb, CATEGORIES, catOf, esc, renderHeader, requireAuth, statusBadge } from './app.js';
 
 const categoryKey = document.body.dataset.category || new URLSearchParams(location.search).get('section');
 const cat = catOf(categoryKey);
 
 let ALL = [];
 let term = '';
-let stage = '';
 
 (async function init() {
   const s = await requireAuth();
@@ -15,17 +14,6 @@ let stage = '';
   document.title = `${cat.name} | مركز بصلئيل | بولاق الدكرور`;
   document.getElementById('catTitle').textContent = cat.name;
   document.getElementById('catSub').textContent = cat.desc;
-
-  const chips = document.getElementById('stageChips');
-  chips.innerHTML = `<button class="chip on" data-stage="">الكل</button>` +
-    STAGES.map(st => `<button class="chip" data-stage="${esc(st)}">${esc(st)}</button>`).join('');
-  chips.addEventListener('click', e => {
-    const b = e.target.closest('.chip');
-    if (!b) return;
-    chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
-    stage = b.dataset.stage;
-    paint();
-  });
 
   document.getElementById('search').addEventListener('input', e => {
     term = e.target.value.trim();
@@ -39,7 +27,7 @@ async function load() {
   const grid = document.getElementById('grid');
   grid.innerHTML = '<div class="empty">بنجهّز العناصر…</div>';
   const { data, error } = await sb.from('items')
-    .select('id, category, title, description, stage, occasion, status, copies, available_copies, image_path, image_paths, video_path, audio_path, video_link, sort_order')
+    .select('id, category, title, description, occasion, status, copies, available_copies, image_path, image_paths, video_path, audio_path, video_link, sort_order')
     .eq('category', categoryKey)
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: false });
@@ -64,10 +52,9 @@ function stockBadge(it){
 }
 
 function matches(it) {
-  if (stage && (it.stage || '') !== stage) return false;
   if (!term) return true;
   const t = term.toLowerCase();
-  return [it.title, it.description, it.occasion, it.stage]
+  return [it.title, it.description, it.occasion]
     .filter(Boolean).join(' ').toLowerCase().includes(t);
 }
 
@@ -85,7 +72,6 @@ function paint() {
     const video = (it.video_path||it.video_link||it.audio_path) ? `<span class="play">${it.video_path||it.video_link?'▶ فيديو':'♪ صوت'}</span>` : '';
     const badges = [
       stockBadge(it),
-      it.stage ? `<span class="badge">${esc(it.stage)}</span>` : '',
       it.occasion ? `<span class="badge">${esc(it.occasion)}</span>` : '',
       (it.copies > 1) ? `<span class="badge">${it.copies} نسخ</span>` : ''
     ].filter(Boolean).join('');
@@ -136,7 +122,6 @@ async function openItem(it) {
     ${vid}${audio?`<audio controls preload="metadata" src="${esc(audio)}" class="catalog-audio"></audio>`:''}${external?`<a class="btn line" href="${esc(external)}" target="_blank" rel="noopener noreferrer">فتح رابط الفيديو</a>`:''}${img}
     ${it.description ? `<p style="margin:0 0 8px;font-size:14px;color:#4a403b">${esc(it.description)}</p>` : ''}
     <div class="meta" style="margin-bottom:10px">${stockBadge(it)}
-      ${it.stage ? `<span class="badge">${esc(it.stage)}</span>` : ''}
       ${it.occasion ? `<span class="badge">${esc(it.occasion)}</span>` : ''}
     </div>
     ${it.available_copies>0?`<a class="btn" href="request.html?item=${encodeURIComponent(it.id)}">اطلب العنصر ده</a>`:'<p>العنصر غير متاح للطلب دلوقتي.</p>'}

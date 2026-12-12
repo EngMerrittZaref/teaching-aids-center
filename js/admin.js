@@ -1,6 +1,6 @@
 import {initAnnouncements,loadAnnouncements} from './announcements.js';
 import {initPeople,loadPeople,loadOccasions} from './people.js';
-import {sb, CATEGORIES, STAGES, catOf, esc, renderHeader, requireAdmin} from './app.js';
+import {sb, CATEGORIES, catOf, esc, renderHeader, requireAdmin} from './app.js';
 const $=id=>document.getElementById(id);
 const PERIOD={week:'أسبوعية',month:'شهرية',year:'سنوية',other:'أخرى'};
 const dateFmt=new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Cairo'});
@@ -121,7 +121,7 @@ async function saveItem(e){
     const p=Object.fromEntries(new FormData(f));
     for(const k of ['title','description','occasion']) p[k]=p[k].trim();
     if(!p.title) throw Error('اكتبي اسم العنصر.');
-    p.stage=p.stage||null; p.copies=Number(p.copies);p.video_link=p.video_link.trim()||null;
+    p.copies=Number(p.copies);p.video_link=p.video_link.trim()||null;
     if(p.video_link){try{const u=new URL(p.video_link);if(u.protocol!=='https:'||u.username||u.password)throw Error();p.video_link=u.href;}catch{throw Error('اكتبي رابط فيديو يبدأ بـ https://.');}}
     const picked=[...f.elements.image.files]; delete p.image;
     if(picked.length+keptPhotos.length>20)throw Error('يمكن حفظ ٢٠ صورة لكل عنصر.');
@@ -171,12 +171,11 @@ async function init(){
   $('showLessons').onclick=()=>{show('lessonSummary');loadLessons();};
   $('filter').onchange=()=>loadRequests();let timer;$('lessonFilter').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>loadRequests(),250);};$('results').onclick=takeAction; $('more').onclick=()=>loadRequests(false); $('export').onclick=download;
   $('itemCategory').innerHTML='<option value="">اختاري القسم</option>'+CATEGORIES.map(c=>`<option value="${c.key}">${esc(c.name)}</option>`).join('');
-  $('itemStage').innerHTML='<option value="">كل المراحل</option>'+STAGES.map(s=>`<option>${esc(s)}</option>`).join('');
   $('editItem').onchange=()=>{
     const f=$('itemForm'), id=$('editItem').value, item=catalogue.find(x=>x.id===id);
     keptPhotos=item?.image_paths?.length?[...item.image_paths]:item?.image_path?[item.image_path]:[];photoControls(item);
     f.reset();$('editItem').value=id;$('itemHeading').textContent=item?'تعديل العنصر':'إضافة عنصر';$('itemNotice').textContent='';$('stockSummary').textContent=item?`الإجمالي: ${item.copies} · المتاح الآن: ${item.available_copies} · في الحجز أو التسليم: ${item.held}`:'';
-    for(const k of ['category','title','description','stage','occasion','status','copies','video_link']) if(item) f.elements[k].value=item[k]??'';
+    for(const k of ['category','title','description','occasion','status','copies','video_link']) if(item) f.elements[k].value=item[k]??'';
   };
   $('itemForm').onsubmit=saveItem;
   loadRequests();
