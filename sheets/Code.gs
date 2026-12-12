@@ -1,6 +1,6 @@
 /** @OnlyCurrentDoc */
 const SECTIONS={masks:'الماسكات',puppets:'عرائس اليد',games:'الألعاب',materials:'الخامات',tools:'الأدوات',av:'صوتيات ومرئيات',paper:'ورقيات',supplies:'مستهلكات',costumes:'أزياء الشخصيات',other:'أخرى'};
-const PERIODS={week:'أسبوعية',month:'شهرية',year:'سنوية',other:'أخرى'};
+const PERIODS={week:'أسبوعي',occasion:'مناسبات'};
 const STATES={pending:'في انتظار الموافقة',approved:'تمت الموافقة',handed_over:'تم التسليم',returned:'تم الإرجاع',cancelled:'ملغي',consumed:'تم الاستهلاك',unreserved:'بدون حجز'};
 function install(){
   refresh();

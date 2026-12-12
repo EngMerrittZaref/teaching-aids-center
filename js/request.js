@@ -2,6 +2,23 @@ let CATS_SHOWN=[];
 import { sb, CATEGORIES, esc, renderHeader, requireAuth, getProfile } from './app.js';
 import { REQUEST_FORM_URL } from './config.js';
 const MAX_ITEMS=30;
+function upgradeSelects(root=document){
+  root.querySelectorAll('select').forEach(sel=>{
+    if(sel.dataset.chips==='1')return;
+    sel.dataset.chips='1';
+    const wrap=document.createElement('div');wrap.className='chips';
+    sel.insertAdjacentElement('afterend',wrap);
+    sel.classList.add('select-hidden');
+    const rebuild=()=>{
+      wrap.innerHTML=[...sel.options].map(o=>`<button type="button" class="chip${o.value===sel.value?' on':''}" data-v="${esc(o.value)}">${esc(o.textContent)}</button>`).join('');
+      wrap.hidden=!sel.options.length;
+    };
+    wrap.addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;sel.value=b.dataset.v;rebuild();sel.dispatchEvent(new Event('change',{bubbles:true}));});
+    sel.addEventListener('change',rebuild);
+    new MutationObserver(rebuild).observe(sel,{childList:true});
+    rebuild();
+  });
+}
 async function init(){
   if(!await requireAuth()) return;
   renderHeader('request');
@@ -22,7 +39,7 @@ async function init(){
   if(lessonError){form.before('تعذر تحميل المنهج. حدّث الصفحة وحاول تاني.');return;}
   const lessonChoice=()=>{const custom=lessonPicker.value==='free';customLesson.hidden=!custom;form.lesson.required=custom;};
   const refreshLessons=()=>{lessonPicker.replaceChildren(new Option('اختار الدرس',''));for(const l of lessons)if(l.period===form.period.value)lessonPicker.add(new Option(l.title,l.id));lessonPicker.add(new Option('درس غير موجود في القائمة','free'));lessonChoice();};
-  form.period.addEventListener('change',refreshLessons);lessonPicker.addEventListener('change',lessonChoice);refreshLessons();
+  form.period.addEventListener('change',refreshLessons);lessonPicker.addEventListener('change',lessonChoice);refreshLessons();upgradeSelects(form);
   const stock=new Map();
   const serviceChoices=document.querySelector('#serviceChoices');
   const moreDays=document.querySelector('#moreDays');

@@ -3,7 +3,7 @@ import {initAnnouncements,loadAnnouncements} from './announcements.js?v=2';
 import {initPeople,loadPeople,loadOccasions} from './people.js?v=9';
 import {sb, CATEGORIES, catOf, esc, renderHeader, requireAdmin} from './app.js';
 const $=id=>document.getElementById(id);
-const PERIOD={week:'أسبوعية',month:'شهرية',year:'سنوية',other:'أخرى'};
+const PERIOD={week:'أسبوعي',occasion:'مناسبات'};
 const dateFmt=new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Cairo'});
 const PAGE=100; let offset=0, generation=0, catalogue=[];
 const requestQuery=()=>{
@@ -96,7 +96,7 @@ async function download(){
     const all=await fetchAll(requestQuery());
     const current=await fetchAll(sb.from('items').select('id,available_copies').order('id'));
     const stock=new Map(current.map(i=>[i.id,i.available_copies]));
-    const rows=[['معرّف الطلب','رقم البند','تاريخ الإرسال','اسم الخادم','الفترة','تاريخ الخدمة','الدرس','المناسبة','المعاد','الفقرة','القطاع','القسم','الاحتياج','العدد','الحالة','المحجوز من الطلب','المتاح حاليًا','التفاصيل'],...all.flatMap(r=>r.items.map((i,index)=>[r.id,index+1,dateFmt.format(new Date(r.created_at)),r.requester_name,PERIOD[r.period],r.needed_on,r.lesson,r.occasion_name,r.occasion_time,r.occasion_segment,r.sector,sectionName(i.category),i.item_name,i.quantity??'لا يوجد',STATE[i.state],HOLDS.has(i.state)?i.quantity:0,stock.get(i.item_id),i.details]))];
+    const rows=[['معرّف الطلب','رقم البند','تاريخ الإرسال','اسم الخادم','نوع الطلب','تاريخ الخدمة','الدرس','المناسبة','المعاد','الفقرة','القطاع','القسم','الاحتياج','العدد','الحالة','المحجوز من الطلب','المتاح حاليًا','التفاصيل'],...all.flatMap(r=>r.items.map((i,index)=>[r.id,index+1,dateFmt.format(new Date(r.created_at)),r.requester_name,PERIOD[r.period],r.needed_on,r.lesson,r.occasion_name,r.occasion_time,r.occasion_segment,r.sector,sectionName(i.category),i.item_name,i.quantity??'لا يوجد',STATE[i.state],HOLDS.has(i.state)?i.quantity:0,stock.get(i.item_id),i.details]))];
     const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
     const a=document.createElement('a');a.href=url;a.download='teaching-aids-requests.csv';a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);$('notice').textContent='';
   }catch{$('notice').textContent='تعذر تجهيز الملف.';}
