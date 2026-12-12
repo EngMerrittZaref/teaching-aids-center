@@ -153,7 +153,7 @@ async function init(){
   const id=new URLSearchParams(location.search).get('item');
   let prefill;
   if(id) prefill=stock.get(id);
-  line(prefill);add.onclick=()=>line(null,true);
+  line(prefill);add.onclick=()=>{line(null,true);upgradeSelects(form);};new MutationObserver(()=>upgradeSelects(form)).observe(form,{childList:true,subtree:true});
   form.classList.remove('hidden');
   form.addEventListener('submit',async e=>{
     e.preventDefault();
