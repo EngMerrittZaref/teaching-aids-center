@@ -14,7 +14,9 @@ form.addEventListener('submit', async e => {
     const email=username.includes('@') ? username : `${username}@example.com`;
     const {error}=await sb.auth.signInWithPassword({email,password:form.password.value});
     if(error) throw error;
-    if(!await getProfile()) {await sb.auth.signOut({scope:'local'}); throw Error('No site membership');}
+    const profile=await getProfile();
+    if(!profile) {await sb.auth.signOut({scope:'local'}); throw Error('No site membership');}
+    if(profile.role==='servant') sessionStorage.setItem('bz_welcome',JSON.stringify({name:profile.full_name,honorific:profile.honorific||null}));
     location.replace(dest);
   } catch {notice.textContent='الدخول ما تمّش. اتأكد من اسم المستخدم وكلمة المرور وحاول تاني.';}
   finally {b.disabled=false;}

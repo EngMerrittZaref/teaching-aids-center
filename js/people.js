@@ -7,15 +7,15 @@ export async function loadPeople(){
   const notice=$('servantNotice');
   try{
     const week=await sb.from('service_weekdays').select('isodow').order('isodow');if(week.error)throw week.error;days=week.data.map(d=>d.isodow);
-    const all=[];for(let i=0;;i+=100){const {data,error}=await sb.from('profiles').select('id,full_name,username,allowed_days,active,duty').eq('role','servant').order('full_name').order('id').range(i,i+99);if(error)throw error;all.push(...data);if(data.length<100)break;}
+    const all=[];for(let i=0;;i+=100){const {data,error}=await sb.from('profiles').select('id,full_name,username,allowed_days,active,duty,honorific').eq('role','servant').order('full_name').order('id').range(i,i+99);if(error)throw error;all.push(...data);if(data.length<100)break;}
     people=all;const picker=$('servantPicker');picker.innerHTML='<option value="">إضافة خادم جديد</option>'+all.map(p=>`<option value="${esc(p.id)}">${esc(p.full_name)} (${esc(p.username)})</option>`).join('');
-    $('servantCards').innerHTML=all.map(p=>`<article class="req"><h3>${esc(p.full_name)}</h3><p><bdi>${esc(p.username)}</bdi> · ${esc(DUTY[p.duty]||DUTY.servant)} · ${p.active?'مفعّل':'موقوف'} · ${p.allowed_days.filter(d=>days.includes(d)).map(d=>DAYS[d]).join('، ')||'لم تُحدد أيام أسبوعية'}</p></article>`).join('')||'<p>لسه مفيش خدام مسجلين.</p>';
+    $('servantCards').innerHTML=all.map(p=>`<article class="req"><h3>${esc(p.full_name)}</h3><p><bdi>${esc(p.username)}</bdi> · ${esc(DUTY[p.duty]||DUTY.servant)}${p.honorific?' · '+(p.honorific==='miss'?'ميس':'أنكل'):''} · ${p.active?'مفعّل':'موقوف'} · ${p.allowed_days.filter(d=>days.includes(d)).map(d=>DAYS[d]).join('، ')||'لم تُحدد أيام أسبوعية'}</p></article>`).join('')||'<p>لسه مفيش خدام مسجلين.</p>';
     renderPerson();
   }catch{notice.textContent='تعذر تحميل حسابات الخدام.';}
 }
 function renderPerson(){
   const form=$('servantForm'),id=$('servantPicker').value,p=people.find(p=>p.id===id);
-  form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.username.value=p?.username||'';form.username.readOnly=!!p;form.password.value='';form.password.required=!p;form.active.checked=p?.active??true;$('servantActive').hidden=!p;
+  form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.elements.honorific.value=p?.honorific||'';form.username.value=p?.username||'';form.username.readOnly=!!p;form.password.value='';form.password.required=!p;form.active.checked=p?.active??true;$('servantActive').hidden=!p;
   $('servantDays').innerHTML=days.map(d=>`<label class="service-day ${d===5?'friday':''}"><input type="checkbox" name="day" value="${d}" ${p?.allowed_days.includes(d)?'checked':''}>${DAYS[d]}</label>`).join('');
 }
 export async function loadOccasions(){
@@ -30,10 +30,13 @@ export function initPeople(){
     const id=$('servantPicker').value,username=f.username.value.trim().toLowerCase(),name=f.elements.full_name.value.trim(),password=f.password.value;
     const days=[...f.querySelectorAll('input[name=day]:checked')].map(x=>Number(x.value));
     const duty=f.elements.duty.value;
+    const honorific=f.elements.honorific.value||null;
     try{
       if(!name)throw Error('Name');
-      const {data,error}=await sb.functions.invoke('servant-admin',{body:{action:id?'edit':'create',id,username,name,days,duty,active:f.active.checked,...(!id?{password}:{})}});
+      const {data,error}=await sb.functions.invoke('servant-admin',{body:{action:id?'edit':'create',id,username,name,days,duty,honorific,active:f.active.checked,...(!id?{password}:{})}});
       if(error||!data?.ok)throw Error('Save');
+      const saveHonorific=async()=>{const res=id?await sb.from('profiles').update({honorific}).eq('id',id):await sb.from('profiles').update({honorific}).eq('username',username);if(res.error)throw Error('honorific');};
+      await saveHonorific();
       if(id&&password){const reset=await sb.functions.invoke('servant-admin',{body:{action:'reset',id,password}});if(reset.error||!reset.data?.ok){await loadPeople();notice.textContent='اتحفظت بيانات الحساب، لكن كلمة المرور ما اتغيرتش.';return;}}
       await loadPeople();notice.textContent='تم حفظ الحساب.';
     }catch{notice.textContent='تعذر حفظ الحساب. راجعي البيانات وتأكدي إن اسم المستخدم مش مكرر.';}

@@ -73,7 +73,7 @@ export async function getSession() {
 export async function getProfile() {
   const s = await getSession();
   if (!s) return null;
-  const { data, error } = await sb.from('profiles').select('id, full_name, role, allowed_days, active').eq('id', s.user.id).maybeSingle();
+  const { data, error } = await sb.from('profiles').select('id, full_name, role, allowed_days, active, duty, honorific').eq('id', s.user.id).maybeSingle();
   if (error) { console.error(error); return null; }
   return data?.active ? data : null;
 }
@@ -106,6 +106,25 @@ export function renderHeader(active) {
       </nav>
     </header>`;
   wireHeader();
+  showWelcome(host);
+}
+
+function showWelcome(host){
+  const raw=sessionStorage.getItem('bz_welcome');
+  if(!raw)return;
+  sessionStorage.removeItem('bz_welcome');
+  let w;try{w=JSON.parse(raw);}catch{return;}
+  if(!w||!w.name)return;
+  const who=w.honorific==='miss'?'يا ميس':w.honorific==='ankel'?'يا أنكل':'يا';
+  const line=document.createElement('div');
+  line.className='welcome';
+  line.setAttribute('role','status');
+  line.textContent=`أهلاً ${who} ${w.name}`;
+  host.insertAdjacentElement('afterend',line);
+  const kill=()=>{line.classList.add('gone');setTimeout(()=>line.remove(),700);};
+  setTimeout(kill,7000);
+  window.addEventListener('scroll',kill,{once:true,passive:true});
+  document.addEventListener('click',kill,{once:true});
 }
 
 async function wireHeader() {
