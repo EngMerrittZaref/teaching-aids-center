@@ -2,15 +2,21 @@ import {sb,esc} from './app.js';
 const $=x=>document.getElementById(x);
 const DAYS={1:'الاثنين',2:'الثلاثاء',3:'الأربعاء',4:'الخميس',5:'الجمعة',6:'السبت',7:'الأحد'};
 const DUTY={servant:'خادم',period:'خادم مسؤول الفترة',centre:'خادم مسؤول المركز'};
-let people=[],days=[],periods=[],stageLinks=[];
+let people=[],days=[],periods=[],stageLinks=[],sectors=[];
 export async function loadPeople(){
   const notice=$('servantNotice');
   try{
     const week=await sb.from('service_weekdays').select('isodow').order('isodow');if(week.error)throw week.error;days=week.data.map(d=>d.isodow);
-    const per=await sb.from('service_periods').select('id,name,sort_order,served_count,note').order('sort_order');
+    const per=await sb.from('service_periods').select('id,name,sort_order,served_count,note,sector_id').order('sort_order');
     if(per.error)throw per.error;periods=per.data;
+    const sec=await sb.from('sectors').select('id,name,sort_order').order('sort_order');
+    sectors=sec.error?[]:sec.data;
     
-    $('periodCards').innerHTML=periods.map(x=>`<article class="req"><h3>${esc(x.name)}</h3>${x.note?`<p>بتشمل: ${esc(x.note)}</p>`:''}<p><strong>عدد المخدومين:</strong> ${x.served_count==null?'<span class="hint">لسه ما اتحددش</span>':esc(String(x.served_count))}</p><button type="button" class="btn line small" data-edit-period="${esc(x.id)}">تعديل الفترة</button><button type="button" class="btn line small" data-rename-period="${esc(x.id)}" data-name="${esc(x.name)}">تغيير الاسم</button><button type="button" class="btn line small" data-remove-period="${esc(x.id)}" data-name="${esc(x.name)}">حذف الفترة</button></article>`).join('')||'<p>لسه مفيش فترات.</p>';
+    $('periodSector').innerHTML='<option value="">بدون قطاع</option>'+sectors.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+    const pcard=x=>`<article class="req"><h3>${esc(x.name)}</h3>${x.note?`<p>بتشمل: ${esc(x.note)}</p>`:''}<p><strong>عدد المخدومين:</strong> ${x.served_count==null?'<span class="hint">لسه ما اتحددش</span>':esc(String(x.served_count))}</p><button type="button" class="btn line small" data-edit-period="${esc(x.id)}">تعديل الفترة</button><button type="button" class="btn line small" data-rename-period="${esc(x.id)}" data-name="${esc(x.name)}">تغيير الاسم</button><button type="button" class="btn line small" data-remove-period="${esc(x.id)}" data-name="${esc(x.name)}">حذف الفترة</button></article>`;
+    const groups=[...sectors.map(s=>({name:s.name,items:periods.filter(x=>x.sector_id===s.id)})),{name:'بدون قطاع',items:periods.filter(x=>!x.sector_id||!sectors.some(s=>s.id===x.sector_id))}].filter(g=>g.items.length);
+    $('periodCards').innerHTML=groups.map(g=>`<h3>${esc(g.name)}</h3>`+g.items.map(pcard).join('')).join('')||'<p>لسه مفيش فترات.</p>';
+    $('sectorCards').innerHTML=sectors.map(s=>`<article class="req"><h3>${esc(s.name)}</h3><p class="hint">${periods.filter(x=>x.sector_id===s.id).length} فترة</p><button type="button" class="btn line small" data-edit-sector="${esc(s.id)}">تعديل القطاع</button><button type="button" class="btn line small" data-remove-sector="${esc(s.id)}" data-name="${esc(s.name)}">حذف القطاع</button></article>`).join('')||'<p>لسه مفيش قطاعات.</p>';
     const all=[];for(let i=0;;i+=100){const {data,error}=await sb.from('profiles').select('id,full_name,username,allowed_days,active,duty,honorific,period_id,served_count').eq('role','servant').order('full_name').order('id').range(i,i+99);if(error)throw error;all.push(...data);if(data.length<100)break;}
     people=all;
     const links=await sb.from('servant_stages').select('servant_id,period_id');
@@ -40,7 +46,9 @@ function renderPerson(){
   form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.elements.honorific.value=p?.honorific||'';form.elements.per_paper.value='';form.elements.per_supplies.value='';$('servantUsage').textContent='';$('deleteServant').hidden=!p;$('resetUsage').hidden=!p;form.elements.reset_mode.value='weekly';
   if(p)loadServantQuota(p.id);form.username.value=p?.username||'';form.username.readOnly=!!p;form.password.value='';form.password.required=!p;form.active.checked=p?.active??true;$('servantActive').hidden=!p;
   const mineIds=new Set(stageLinks.filter(l=>l.servant_id===(p?.id||'')).map(l=>l.period_id));
-  $('servantStages').innerHTML=periods.map(x=>`<label class="service-day"><input type="checkbox" name="stage" value="${esc(x.id)}" ${mineIds.has(x.id)?'checked':''}>${esc(x.name)}${x.served_count!=null?` <span class="hint">(${esc(String(x.served_count))} مخدوم)</span>`:''}</label>`).join('')||'<p>لسه مفيش فترات.</p>';
+  const chip=x=>`<label class="service-day"><input type="checkbox" name="stage" value="${esc(x.id)}" ${mineIds.has(x.id)?'checked':''}>${esc(x.name)}${x.served_count!=null?` <span class="hint">(${esc(String(x.served_count))} مخدوم)</span>`:''}</label>`;
+  const sg=[...sectors.map(s=>({name:s.name,items:periods.filter(x=>x.sector_id===s.id)})),{name:'بدون قطاع',items:periods.filter(x=>!x.sector_id||!sectors.some(s=>s.id===x.sector_id))}].filter(g=>g.items.length);
+  $('servantStages').innerHTML=sg.map(g=>`<div class="stage-group"><p class="hint">${esc(g.name)}</p>${g.items.map(chip).join('')}</div>`).join('')||'<p>لسه مفيش فترات.</p>';
   updateServedPreview();
   $('servantDays').innerHTML=days.map(d=>`<label class="service-day ${d===5?'friday':''}"><input type="checkbox" name="day" value="${d}" ${p?.allowed_days.includes(d)?'checked':''}>${DAYS[d]}</label>`).join('');
 }
@@ -163,7 +171,7 @@ export function initPeople(){
   $('periodForm').onsubmit=async e=>{
     e.preventDefault();const f=e.currentTarget,b=f.querySelector('[type=submit]');b.disabled=true;
     const sc=f.elements.served_count.value.trim();
-    const body={name:f.name.value.trim(),served_count:sc===''?null:Number(sc),note:f.elements.note.value.trim()||null};
+    const body={name:f.name.value.trim(),served_count:sc===''?null:Number(sc),note:f.elements.note.value.trim()||null,sector_id:f.elements.sector_id.value||null};
     const id=f.elements.id.value;
     const {error}=id?await sb.from('service_periods').update(body).eq('id',id):await sb.from('service_periods').insert({...body,sort_order:100});
     $('periodNotice').textContent=error?'تعذر حفظ الفترة. اتأكدي إن الاسم مش مكرر.':(id?'تم تعديل الفترة.':'تم حفظ الفترة.');
@@ -174,7 +182,7 @@ export function initPeople(){
     const ed=e.target.closest('[data-edit-period]');
     if(ed){
       const x=periods.find(p=>p.id===ed.dataset.editPeriod);if(!x)return;
-      const f=$('periodForm');f.elements.id.value=x.id;f.elements.name.value=x.name;f.elements.served_count.value=x.served_count??'';f.elements.note.value=x.note||'';
+      const f=$('periodForm');f.elements.id.value=x.id;f.elements.name.value=x.name;f.elements.served_count.value=x.served_count??'';f.elements.note.value=x.note||'';f.elements.sector_id.value=x.sector_id||'';
       $('periodHeading').textContent=`تعديل فترة «${x.name}»`;$('periodCancel').hidden=false;f.scrollIntoView({behavior:'smooth',block:'start'});f.elements.served_count.focus();
       return;
     }
@@ -192,6 +200,30 @@ export function initPeople(){
     b.disabled=true;
     const {error}=await sb.from('service_periods').delete().eq('id',b.dataset.removePeriod);
     $('periodNotice').textContent=error?'تعذر حذف الفترة.':'تم حذف الفترة.';
+    if(!error)await loadPeople(); else b.disabled=false;
+  };
+  const resetSectorForm=()=>{const f=$('sectorForm');f.reset();f.elements.id.value='';$('sectorHeading').textContent='إضافة قطاع';$('sectorCancel').hidden=true;};
+  $('sectorCancel').onclick=()=>{resetSectorForm();$('sectorNotice').textContent='';};
+  $('sectorForm').onsubmit=async e=>{
+    e.preventDefault();const f=e.currentTarget,b=f.querySelector('[type=submit]');b.disabled=true;
+    const name=f.name.value.trim(),id=f.elements.id.value;
+    const {error}=id?await sb.from('sectors').update({name}).eq('id',id):await sb.from('sectors').insert({name,sort_order:100});
+    $('sectorNotice').textContent=error?'تعذر حفظ القطاع. اتأكدي إن الاسم مش مكرر.':(id?'تم تعديل القطاع.':'تم حفظ القطاع.');
+    if(!error){resetSectorForm();await loadPeople();}
+    b.disabled=false;
+  };
+  $('sectorCards').onclick=async e=>{
+    const ed=e.target.closest('[data-edit-sector]');
+    if(ed){
+      const s=sectors.find(x=>x.id===ed.dataset.editSector);if(!s)return;
+      const f=$('sectorForm');f.elements.id.value=s.id;f.elements.name.value=s.name;$('sectorHeading').textContent=`تعديل قطاع «${s.name}»`;$('sectorCancel').hidden=false;f.scrollIntoView({behavior:'smooth',block:'start'});f.elements.name.focus();
+      return;
+    }
+    const b=e.target.closest('[data-remove-sector]');if(!b)return;
+    if(!confirm(`حذف قطاع «${b.dataset.name}»؟ الفترات اللي جواه هتبقى «بدون قطاع» ومش هتتمسح.`))return;
+    b.disabled=true;
+    const {error}=await sb.from('sectors').delete().eq('id',b.dataset.removeSector);
+    $('sectorNotice').textContent=error?'تعذر حذف القطاع.':'تم حذف القطاع.';
     if(!error)await loadPeople(); else b.disabled=false;
   };
   $('occasionForm').onsubmit=async e=>{
