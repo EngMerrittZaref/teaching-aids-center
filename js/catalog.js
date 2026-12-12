@@ -12,7 +12,7 @@ let stage = '';
   if (!s) return;
   if(!CATEGORIES.some(c=>c.key===categoryKey)){location.replace('index.html');return;}
   renderHeader(categoryKey);
-  document.title = `${cat.name} - مركز وسائل الإيضاح`;
+  document.title = `${cat.name} | مركز بصلئيل | بولاق الدكرور`;
   document.getElementById('catTitle').textContent = cat.name;
   document.getElementById('catSub').textContent = cat.desc;
 
