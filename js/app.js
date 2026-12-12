@@ -93,7 +93,7 @@ export function renderHeader(active) {
           <img class="brand-logo" src="assets/church-logo.png" alt="شعار المركز">
           <span class="brand-text">
             <strong>${esc(CENTER_NAME)}</strong>
-            <small>${esc(CHURCH_NAME)}</small>
+            <small>${esc(CHURCH_NAME)} · بولاق الدكرور</small>
           </span>
         </a>
         <div class="head-actions">
