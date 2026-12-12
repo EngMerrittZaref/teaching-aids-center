@@ -13,7 +13,11 @@ export async function loadPeople(){
     $('periodCards').innerHTML=periods.map(x=>`<article class="req"><h3>${esc(x.name)}</h3><button type="button" class="btn line small" data-rename-period="${esc(x.id)}" data-name="${esc(x.name)}">تغيير الاسم</button><button type="button" class="btn line small" data-remove-period="${esc(x.id)}" data-name="${esc(x.name)}">حذف المرحلة</button></article>`).join('')||'<p>لسه مفيش مراحل.</p>';
     const all=[];for(let i=0;;i+=100){const {data,error}=await sb.from('profiles').select('id,full_name,username,allowed_days,active,duty,honorific,period_id,served_count').eq('role','servant').order('full_name').order('id').range(i,i+99);if(error)throw error;all.push(...data);if(data.length<100)break;}
     people=all;const picker=$('servantPicker');picker.innerHTML='<option value="">إضافة خادم جديد</option>'+all.map(p=>`<option value="${esc(p.id)}">${esc(p.full_name)} (${esc(p.username)})</option>`).join('');
-    $('servantCards').innerHTML=all.map(p=>`<article class="req"><h3>${esc(p.full_name)}</h3><p><bdi>${esc(p.username)}</bdi> · ${esc(DUTY[p.duty]||DUTY.servant)}${p.honorific?' · '+(p.honorific==='miss'?'ميس':'أنكل'):''} · ${p.active?'مفعّل':'موقوف'} · ${p.allowed_days.filter(d=>days.includes(d)).map(d=>DAYS[d]).join('، ')||'لم تُحدد أيام أسبوعية'}</p></article>`).join('')||'<p>لسه مفيش خدام مسجلين.</p>';
+    $('servantCards').innerHTML=all.map(p=>{
+      const stage=(periods.find(x=>x.id===p.period_id)||{}).name||'بدون فترة';
+      const dayList=p.allowed_days.filter(d=>days.includes(d)).map(d=>DAYS[d]).join('، ')||'لم تُحدد أيام أسبوعية';
+      return `<article class="req" data-edit="${esc(p.id)}" role="button" tabindex="0"><h3>${esc(p.full_name)}</h3><p><bdi>${esc(p.username)}</bdi> · ${esc(DUTY[p.duty]||DUTY.servant)}${p.honorific?' · '+(p.honorific==='miss'?'ميس':'أنكل'):''} · ${p.active?'مفعّل':'موقوف'}</p><p><strong>المرحلة:</strong> ${esc(stage)} · <strong>الأيام:</strong> ${esc(dayList)}</p><p class="hint">دوسي على الكارت لتعديل بيانات الخادم.</p></article>`;
+    }).join('')||'<p>لسه مفيش خدام مسجلين.</p>';
     renderPerson();
   }catch{notice.textContent='تعذر تحميل حسابات الخدام.';}
 }
@@ -48,6 +52,9 @@ export async function loadOccasions(){
 }
 export function initPeople(){
   $('servantPicker').onchange=renderPerson;
+  const openCard=id=>{$('servantPicker').value=id;renderPerson();$('servantForm').scrollIntoView({behavior:'smooth',block:'start'});};
+  $('servantCards').onclick=e=>{const card=e.target.closest('[data-edit]');if(card)openCard(card.dataset.edit);};
+  $('servantCards').onkeydown=e=>{const card=e.target.closest('[data-edit]');if(card&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openCard(card.dataset.edit);}};
   $('showPassword').onclick=()=>{
     const field=$('servantForm').elements.password;
     field.type=field.type==='password'?'text':'password';
