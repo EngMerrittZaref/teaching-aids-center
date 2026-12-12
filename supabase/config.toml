@@ -1,2 +1,5 @@
 [functions.sheet-export]
 verify_jwt = false
+
+[functions.servant-admin]
+verify_jwt = false

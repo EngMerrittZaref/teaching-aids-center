@@ -1,9 +1,11 @@
+import {showAnnouncement} from './announcements.js';
 import { sb, CATEGORIES, esc, renderHeader, requireAuth } from './app.js';
 
 (async function init() {
   const s = await requireAuth();
   if (!s) return;
   renderHeader('home');
+  showAnnouncement();
 
   const cards = document.getElementById('cards');
   cards.innerHTML = CATEGORIES.map(c => `

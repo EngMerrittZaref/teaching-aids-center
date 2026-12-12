@@ -39,7 +39,7 @@ async function load() {
   const grid = document.getElementById('grid');
   grid.innerHTML = '<div class="empty">بنجهّز العناصر…</div>';
   const { data, error } = await sb.from('items')
-    .select('id, category, title, description, stage, occasion, status, copies, available_copies, image_path, video_path, audio_path, video_link, sort_order')
+    .select('id, category, title, description, stage, occasion, status, copies, available_copies, image_path, image_paths, video_path, audio_path, video_link, sort_order')
     .eq('category', categoryKey)
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: false });
@@ -117,7 +117,8 @@ async function openItem(it) {
     ov.addEventListener('click', e => { if (e.target === ov) close(); });
     document.body.appendChild(ov);
   }
-  const paths=[it.image_path,it.video_path,it.audio_path].filter(Boolean);
+  const photos=it.image_paths?.length?it.image_paths:[it.image_path].filter(Boolean);
+  const paths=[...photos,it.video_path,it.audio_path].filter(Boolean);
   const signed=paths.length ? await sb.storage.from('catalog-media').createSignedUrls(paths,600) : {data:[]};
   const urls=new Map((signed.data||[]).map(r=>[r.path,r.signedUrl]));
   if(!ov.isConnected) return;
@@ -126,7 +127,7 @@ async function openItem(it) {
   const audio=urls.get(it.audio_path);
   const external=it.video_link?externalVideo(it.video_link):null;
   it.image_url=urls.get(it.image_path)||it.image_url;
-  const img = it.image_url ? `<img src="${esc(it.image_url)}" alt="${esc(it.title)}" style="width:100%;border-radius:12px;margin-bottom:10px">` : '';
+  const img = photos.map((path,index)=>urls.get(path)||(!index?it.image_url:null)).filter(Boolean).map((url,index)=>`<img src="${esc(url)}" alt="${esc(it.title)}، صورة ${index+1}" loading="lazy" class="item-gallery-image">`).join('');
   ov.innerHTML = `<div style="background:#fff;border-radius:18px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
       <b style="font-size:16px">${esc(it.title)}</b>

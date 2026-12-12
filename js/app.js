@@ -75,9 +75,9 @@ export async function getSession() {
 export async function getProfile() {
   const s = await getSession();
   if (!s) return null;
-  const { data, error } = await sb.from('profiles').select('id, full_name, role').eq('id', s.user.id).maybeSingle();
+  const { data, error } = await sb.from('profiles').select('id, full_name, role, allowed_days, active').eq('id', s.user.id).maybeSingle();
   if (error) { console.error(error); return null; }
-  return data;
+  return data?.active ? data : null;
 }
 
 /* ---------- header ---------- */
@@ -103,6 +103,7 @@ export function renderHeader(active) {
       </div>
       <nav class="tabs" aria-label="أقسام الموقع">
         ${tabs.map(t => `<a class="tab ${t.key === active ? 'active' : ''}" ${t.key === active ? 'aria-current="page"' : ''} href="${t.page}">${esc(t.name)}</a>`).join('')}
+        <a class="tab ${active==='myrequests'?'active':''}" href="my-requests.html">طلباتي</a>
         <a class="tab cta ${active === 'request' ? 'active' : ''}" href="request.html">طلب احتياج</a>
       </nav>
     </header>`;
@@ -127,7 +128,7 @@ async function wireHeader() {
 /* ---------- guard ---------- */
 export async function requireAuth() {
   const s = await getSession();
-  if (!s) {
+  if (!s || !await getProfile()) {
     location.replace('login.html?next=' + encodeURIComponent(currentPage()));
     return null;
   }

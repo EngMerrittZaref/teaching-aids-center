@@ -206,3 +206,10 @@ input[type=url]{width:100%;border:1px solid var(--line);background:#fff;border-r
 .service-day:has(input:checked){outline:2px solid var(--brand);outline-offset:-2px}
 .service-day input{accent-color:var(--brand)}
 #moreDays:not([hidden]){margin-top:8px}
+.seg{flex-wrap:wrap}
+.seg button{flex:1 0 100px}
+.service-day.occasion{background:#f6f1ff;border-color:#bdb2da;color:#3f295a}
+#occasionChoices h3{font-size:14px;margin:10px 0 4px}
+.panel [hidden]{display:none}
+.photo-preview:empty{display:none}.photo-row{display:flex;align-items:center;gap:8px;margin:6px 0}.photo-row img{width:56px;height:48px;object-fit:cover;border-radius:6px}.photo-row.marked img{opacity:.4}.item-gallery-image{width:100%;border-radius:12px;margin:8px 0}
+.announcement{background:#fff5dd;border:1px solid var(--gold);border-radius:12px;padding:12px 14px;margin:14px 0 0;color:var(--brand-dark)}.announcement p{white-space:pre-wrap;margin:4px 0 0;color:var(--ink)}#removeAnnouncement{margin-top:8px}

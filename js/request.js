@@ -23,18 +23,32 @@ async function init(){
   const labelDate=new Intl.DateTimeFormat('ar-EG',{timeZone:'UTC',dateStyle:'full'});
   const {data:days,error:daysError}=await sb.from('service_weekdays').select('isodow');
   if(daysError||!days?.length){form.before('تعذر تحميل أيام الخدمة. حدّث الصفحة وحاول تاني.');return;}
-  const allowed=new Set(days.map(d=>d.isodow));
+  const allowed=new Set(days.map(d=>d.isodow).filter(d=>profile.role==='admin' || profile.allowed_days?.includes(d)));
+
   const today=Object.fromEntries(cairo.formatToParts(new Date()).map(p=>[p.type,p.value]));
   const current=new Date(Date.UTC(Number(today.year),Number(today.month)-1,Number(today.day)));
+  const originalToday=current.toISOString().slice(0,10);
+  const {data:occasions,error:occasionError}=await sb.from('service_occasions').select('day,label').gte('day',originalToday).order('day').limit(100);
+  if(occasionError){form.before('تعذر تحميل المناسبات. حدّث الصفحة وحاول تاني.');return;}
+  if(!allowed.size&&!occasions.length){form.before('لسه مفيش أيام خدمة متعيّنة لحسابك. كلم مسؤولة المركز عشان تضيف أيامك.');return;}
+  const occasionDays=new Set(occasions.map(o=>o.day));
+  let first=true;
+  const makeDate=(target,value,text,klass,hidden=false)=>{
+    const label=document.createElement('label');label.className='service-day '+klass;label.hidden=hidden;
+    const radio=document.createElement('input');radio.type='radio';radio.name='needed_on';radio.value=value;radio.required=first;first=false;
+    label.append(radio,document.createTextNode(text));target.append(label);
+  };
   for(let i=0,count=0;i<112 && count<15;i++){
     const day=current.getUTCDay()||7;
-    if(allowed.has(day)){
-      const label=document.createElement('label');label.className=day===5?'service-day friday':'service-day';label.hidden=count>=6;
-      const radio=document.createElement('input');radio.type='radio';radio.name='needed_on';radio.value=current.toISOString().slice(0,10);radio.required=count===0;
-      label.append(radio,document.createTextNode(labelDate.format(current)));serviceChoices.append(label);count++;
+    const value=current.toISOString().slice(0,10);
+    if(allowed.has(day)&&!occasionDays.has(value)){
+      makeDate(serviceChoices,value,labelDate.format(current),day===5?'friday':'',count>=6);count++;
     }
     current.setUTCDate(current.getUTCDate()+1);
   }
+  const occasionTarget=document.querySelector('#occasionDates');
+  for(const event of occasions){const d=new Date(event.day+'T00:00:00Z');makeDate(occasionTarget,event.day,`${event.label} · ${labelDate.format(d)}`,d.getUTCDay()===5?'friday':'occasion');}
+  document.querySelector('#occasionChoices').hidden=!occasions.length;
   moreDays.hidden=serviceChoices.children.length<=6;
   moreDays.onclick=()=>{const extra=[...serviceChoices.children].slice(6);for(const day of extra)day.hidden=false;moreDays.hidden=true;extra[0]?.querySelector('input').focus();};
   async function loadStock(){
@@ -127,7 +141,7 @@ async function init(){
         }
         return {category:field('category').value,item_name,quantity,details:field('details').value.trim(),...(tracked?{item_id:tracked.id}:{})};
       });
-      const {error}=await sb.from('requests').insert({period:form.period.value,needed_on:form.elements.needed_on.value,lesson:form.lesson.value.trim(),items});
+      const {error}=await sb.from('requests').insert({period:form.period.value,needed_on:form.querySelector('[name=needed_on]:checked')?.value,lesson:form.lesson.value.trim(),items});
       if(error) throw error;
       form.reset();form.requester_name.value=profile.full_name;area.replaceChildren();
       try{await loadStock();line();}catch{form.querySelectorAll("button").forEach(b=>b.disabled=true);line();submit.dataset.stockFailed="true";}
@@ -136,7 +150,8 @@ async function init(){
       if(err?.code==='P0001'){
         notice.textContent='العدد المطلوب أكبر من المتاح دلوقتي. راجع الأعداد وحاول تاني. مفيش أي بند اتحجز.';
         try{await loadStock();for(const row of area.children)row.refreshStock();}catch{}
-      }else notice.textContent='الطلب ما اتبعتش. راجع البيانات وحاول تاني.';
+      }else if(err?.code==='22023') notice.textContent='راجع تاريخ الخدمة أو البنود. ممكن تاريخ الخدمة يكون اتغيّر؛ حدّث الصفحة وحاول تاني.';
+      else notice.textContent='الطلب ما اتبعتش. راجع البيانات وحاول تاني.';
     }
     finally {submit.disabled=submit.dataset.stockFailed==="true";}
   });

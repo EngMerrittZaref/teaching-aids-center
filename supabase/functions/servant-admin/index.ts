@@ -1,0 +1,43 @@
+import {createClient} from 'npm:@supabase/supabase-js@2.120.0';
+const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info','Access-Control-Allow-Methods':'POST,OPTIONS','Cache-Control':'no-store'};
+const respond=(code:number,data:unknown)=>new Response(JSON.stringify(data),{status:code,headers:{...cors,'Content-Type':'application/json'}});
+const pattern=/^[a-z0-9][a-z0-9._-]{2,31}$/;
+Deno.serve(async req=>{
+  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+  if(req.method!=='POST')return respond(405,{error:'method'});
+  try{
+    const token=req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1];
+    if(!token)return respond(401,{error:'unauthorized'});
+    const client=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{autoRefreshToken:false,persistSession:false}});
+    const {data:{user},error:authError}=await client.auth.getUser(token);
+    if(authError||!user)return respond(401,{error:'unauthorized'});
+    const {data:admin}=await client.from('profiles').select('role,active').eq('id',user.id).maybeSingle();
+    if(admin?.role!=='admin'||!admin.active)return respond(403,{error:'forbidden'});
+    const payload=await req.json();const action=payload?.action;
+    if(!['create','edit','reset'].includes(action))return respond(400,{error:'input'});
+    const password=payload.password;
+    if(['create','reset'].includes(action)&&(typeof password!=='string'||password.length<10||new TextEncoder().encode(password).length>72))return respond(400,{error:'password'});
+    const username=typeof payload.username==='string'?payload.username.trim().toLowerCase():'';
+    const name=typeof payload.name==='string'?payload.name.trim():'';
+    const days=payload.days;
+    if(action!=='reset'&&(!pattern.test(username)||!name||name.length>120||!Array.isArray(days)||days.length>7||!days.every((x:unknown)=>Number.isInteger(x)&&Number(x)>=1&&Number(x)<=7)))return respond(400,{error:'input'});
+    if(action==='create'){
+      const {data,error}=await client.auth.admin.createUser({email:`${username}@example.com`,password,email_confirm:true});
+      if(error||!data.user)return respond(409,{error:'unavailable_username'});
+      const result=await client.from('profiles').insert({id:data.user.id,username,full_name:name,role:'servant',allowed_days:[...new Set(days)],active:true});
+      if(result.error){await client.auth.admin.deleteUser(data.user.id);return respond(409,{error:'save'});}
+      return respond(200,{ok:true});
+    }
+    const id=typeof payload.id==='string'?payload.id:'';
+    if(!/^[0-9a-f-]{36}$/i.test(id))return respond(400,{error:'input'});
+    const {data:target}=await client.from('profiles').select('role,username').eq('id',id).maybeSingle();
+    if(target?.role!=='servant'||!target.username)return respond(404,{error:'not_found'});
+    if(action==='reset'){
+      const {error}=await client.auth.admin.updateUserById(id,{password});
+      return error?respond(400,{error:'password'}):respond(200,{ok:true});
+    }
+    if(username!==target.username)return respond(400,{error:'immutable_username'});
+    const {error}=await client.from('profiles').update({full_name:name,allowed_days:[...new Set(days)],active:payload.active===true}).eq('id',id).eq('role','servant');
+    return error?respond(409,{error:'save'}):respond(200,{ok:true});
+  }catch{return respond(400,{error:'input'});}
+});

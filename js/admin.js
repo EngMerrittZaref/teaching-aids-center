@@ -1,3 +1,5 @@
+import {initAnnouncements,loadAnnouncements} from './announcements.js';
+import {initPeople,loadPeople,loadOccasions} from './people.js';
 import {sb, CATEGORIES, STAGES, catOf, esc, renderHeader, requireAdmin} from './app.js';
 const $=id=>document.getElementById(id);
 const PERIOD={week:'أسبوعية',month:'شهرية',year:'سنوية',other:'أخرى'};
@@ -96,6 +98,21 @@ async function loadItems(){
   $('editItem').innerHTML='<option value="">إضافة عنصر جديد</option>'+data.map(r=>`<option value="${esc(r.id)}">${esc(catOf(r.category).name)} · ${esc(r.title)} (المتاح: ${esc(r.available_copies)})</option>`).join('');
 }
 const mime={image:{'image/jpeg':'jpg','image/png':'png','image/webp':'webp'},video:{'video/mp4':'mp4','video/webm':'webm'},audio:{'audio/mpeg':'mp3','audio/mp4':'m4a','audio/ogg':'ogg','audio/wav':'wav'}};
+let keptPhotos=[];
+async function photoControls(item){
+  const host=$('existingPhotos');host.replaceChildren();
+  const removed=[];const snapshot=[...keptPhotos];if(!snapshot.length)return;
+  const tip=document.createElement('p');tip.textContent='لحذف صورة أو استبدالها: اختاري حذف بجانب الصورة، وأضيفي الجديدة ثم احفظي.';host.append(tip);
+  const {data}=await sb.storage.from('catalog-media').createSignedUrls(snapshot,600);
+  if($('editItem').value!==item?.id)return;
+  const urls=new Map((data||[]).map(x=>[x.path,x.signedUrl]));
+  for(const [index,path] of snapshot.entries()){
+    const line=document.createElement('div');line.className='photo-row';
+    if(urls.get(path)){const im=document.createElement('img');im.src=urls.get(path);im.alt='صورة '+(index+1);line.append(im);}
+    const b=document.createElement('button');b.type='button';b.className='btn line small';b.textContent='حذف الصورة '+(index+1);line.append(b);host.append(line);
+    b.onclick=()=>{if(keptPhotos.includes(path)){keptPhotos=keptPhotos.filter(x=>x!==path);removed.push(path);b.textContent='تراجع عن الحذف';line.classList.add('marked');}else{keptPhotos=snapshot.filter(x=>keptPhotos.includes(x)||x===path);b.textContent='حذف الصورة '+(index+1);line.classList.remove('marked');}};
+  }
+}
 async function saveItem(e){
   e.preventDefault(); const f=e.currentTarget, btn=f.querySelector('button'), note=$('itemNotice'), id=$('editItem').value, added=[];
   btn.disabled=true;note.textContent='جاري حفظ العنصر…';
@@ -106,12 +123,25 @@ async function saveItem(e){
     if(!p.title) throw Error('اكتبي اسم العنصر.');
     p.stage=p.stage||null; p.copies=Number(p.copies);p.video_link=p.video_link.trim()||null;
     if(p.video_link){try{const u=new URL(p.video_link);if(u.protocol!=='https:'||u.username||u.password)throw Error();p.video_link=u.href;}catch{throw Error('اكتبي رابط فيديو يبدأ بـ https://.');}}
-    for(const [kind,limit] of [['image',10],['video',40],['audio',20]]){
+    const picked=[...f.elements.image.files]; delete p.image;
+    if(picked.length+keptPhotos.length>20)throw Error('يمكن حفظ ٢٠ صورة لكل عنصر.');
+    if(picked.some(x=>!mime.image[x.type]||x.size>10*2**20))throw Error('الصور لازم تكون JPG أو PNG أو WebP وبحد أقصى ١٠ ميجابايت للصورة.');
+    for(const [kind,limit] of [['video',40],['audio',20]]){
       const file=p[kind]; delete p[kind];
-      if(file?.size && (!mime[kind][file.type]||file.size>limit*2**20)) throw Error(`راجعي نوع الملف وحجمه (${limit} ميجابايت كحد أقصى).`);
+      if(file?.size && (!mime[kind][file.type]||file.size>limit*2**20)) throw Error(kind==='video'?'الفيديو لازم يكون MP4 أو WebM وحجمه ما يزيدش عن ٤٠ ميجابايت. لو أكبر، استخدمي رابط فيديو.':`راجعي نوع الملف وحجمه (${limit} ميجابايت كحد أقصى).`);
     }
-    for(const kind of ['image','video','audio']){
+    p.image_paths=[...keptPhotos];
+    for(const [index,file] of picked.entries()){
+      note.textContent=`جاري رفع الصورة ${index+1} من ${picked.length}…`;
+      const path=`image/${crypto.randomUUID()}.${mime.image[file.type]}`;
+      const {error}=await bucket.upload(path,file,{contentType:file.type,upsert:false});
+      if(error)throw Error('تعذر رفع صورة. راجعي اتصال الإنترنت أو المساحة المتاحة.');
+      added.push(path);p.image_paths.push(path);
+    }
+    p.image_path=p.image_paths[0]??null;
+    for(const kind of ['video','audio']){
       const file=f.elements[kind].files[0]; if(!file?.size) continue;
+      note.textContent=kind==='video'?'جاري رفع الفيديو…':'جاري رفع الملف الصوتي…';
       const path=`${kind}/${crypto.randomUUID()}.${mime[kind][file.type]}`;
       const {error}=await bucket.upload(path,file,{contentType:file.type,upsert:false});
       if(error) throw Error('تعذر رفع الملف. حاولي مرة تانية.');
@@ -121,17 +151,21 @@ async function saveItem(e){
     if(error) throw Error('تعذر حفظ العنصر. حاولي مرة تانية.');
     added.length=0;
     const prior=catalogue.find(r=>r.id===id);
-    const old=['image_path','video_path','audio_path'].filter(k=>p[k]&&prior?.[k]).map(k=>prior[k]);
+    const old=[...((prior?.image_paths?.length?prior.image_paths:prior?.image_path?[prior.image_path]:[]).filter(x=>!p.image_paths.includes(x))),...['video_path','audio_path'].filter(k=>p[k]&&prior?.[k]).map(k=>prior[k])];
     if(old.length) await bucket.remove(old);
-    f.reset(); $('itemHeading').textContent='إضافة عنصر'; await loadItems(); note.textContent='تم حفظ العنصر.';
+    f.reset();keptPhotos=[];$('existingPhotos').replaceChildren(); $('itemHeading').textContent='إضافة عنصر'; await loadItems(); note.textContent='تم حفظ العنصر.';
   }catch(err){if(added.length)await bucket.remove(added);note.textContent=err instanceof Error?err.message:'تعذر الحفظ.';}
   finally{btn.disabled=false;}
 }
 async function init(){
   if(!await requireAdmin())return;
   renderHeader('admin'); $('admin').classList.remove('hidden');
-  const tabs={items:'showItems',requests:'showRequests',lessonSummary:'showLessons'};
+  const tabs={items:'showItems',requests:'showRequests',lessonSummary:'showLessons',servants:'showServants',occasions:'showOccasions',announcements:'showAnnouncements'};
   const show=id=>{for(const [section,button] of Object.entries(tabs)){$(section).classList.toggle('hidden',section!==id);$(button).classList.toggle('on',section===id);}};
+  initPeople();initAnnouncements();
+  $('showAnnouncements').onclick=()=>{show('announcements');loadAnnouncements();};
+  $('showServants').onclick=()=>{show('servants');loadPeople();};
+  $('showOccasions').onclick=()=>{show('occasions');loadOccasions();};
   $('showItems').onclick=()=>{show('items'); if(!catalogue.length) loadItems();};
   $('showRequests').onclick=()=>show('requests');
   $('showLessons').onclick=()=>{show('lessonSummary');loadLessons();};
@@ -140,6 +174,7 @@ async function init(){
   $('itemStage').innerHTML='<option value="">كل المراحل</option>'+STAGES.map(s=>`<option>${esc(s)}</option>`).join('');
   $('editItem').onchange=()=>{
     const f=$('itemForm'), id=$('editItem').value, item=catalogue.find(x=>x.id===id);
+    keptPhotos=item?.image_paths?.length?[...item.image_paths]:item?.image_path?[item.image_path]:[];photoControls(item);
     f.reset();$('editItem').value=id;$('itemHeading').textContent=item?'تعديل العنصر':'إضافة عنصر';$('itemNotice').textContent='';$('stockSummary').textContent=item?`الإجمالي: ${item.copies} · المتاح الآن: ${item.available_copies} · في الحجز أو التسليم: ${item.held}`:'';
     for(const k of ['category','title','description','stage','occasion','status','copies','video_link']) if(item) f.elements[k].value=item[k]??'';
   };

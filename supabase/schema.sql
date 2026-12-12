@@ -2,21 +2,26 @@ begin;
 create table public.profiles (
   id uuid primary key references auth.users on delete cascade,
   full_name text not null check(length(trim(full_name)) between 1 and 120),
-  role text not null default 'servant' check(role in ('servant','admin'))
+  role text not null default 'servant' check(role in ('servant','admin')),
+  username text unique check(username ~ '^[a-z0-9][a-z0-9._-]{2,31}$'),
+  active boolean not null default true,
+  allowed_days int[] not null default '{}' check(allowed_days <@ array[1,2,3,4,5,6,7] and array_position(allowed_days,null) is null)
 );
 create unique index single_administrator on public.profiles(role) where role = 'admin';
 alter table public.profiles enable row level security;
 revoke all on public.profiles from public, anon, authenticated;
-grant select on public.profiles to authenticated;
+grant select,update(allowed_days) on public.profiles to authenticated;
 create policy read_own_profile on public.profiles for select to authenticated using (id = (select auth.uid()));
 create schema if not exists private;
 revoke all on schema private from public;
 grant usage on schema private to authenticated;
 create function private.is_member(need_admin boolean) returns boolean language sql stable security definer set search_path='' as $$
-  select exists(select 1 from public.profiles where id=(select auth.uid()) and (not need_admin or role='admin'));
+  select exists(select 1 from public.profiles where id=(select auth.uid()) and active and (not need_admin or role='admin'));
 $$;
 revoke execute on function private.is_member(boolean) from public;
 grant execute on function private.is_member(boolean) to authenticated;
+create policy admin_see_servants on public.profiles for select to authenticated using (role='servant' and (select private.is_member(true)));
+create policy admin_edit_servant_days on public.profiles for update to authenticated using (role='servant' and (select private.is_member(true))) with check (role='servant' and (select private.is_member(true)));
 create table public.catalog_categories (key text primary key);
 insert into public.catalog_categories(key) values ('masks'),('puppets'),('games'),('materials'),('tools'),('av'),('paper'),('supplies'),('costumes');
 alter table public.catalog_categories enable row level security;
@@ -34,6 +39,7 @@ create table public.items (
   copies int not null default 1 check(copies between 0 and 9999),
   held integer not null default 0 check(held between 0 and copies),
   available_copies int generated always as (case when status='available' then copies-held else 0 end) stored,
+  image_paths text[] not null default '{}' check(cardinality(image_paths)<=20),
   image_path text, video_path text, audio_path text,
   video_link text check(length(video_link)<=1800 and video_link ~ '^https://'),
   sort_order int not null default 0,
@@ -42,8 +48,8 @@ create table public.items (
 alter table public.items enable row level security;
 revoke all on public.items from public, anon, authenticated;
 grant select on public.items to authenticated;
-grant insert(category,title,description,stage,occasion,status,copies,image_path,video_path,audio_path,video_link,sort_order),
-      update(category,title,description,stage,occasion,status,copies,image_path,video_path,audio_path,video_link,sort_order) on public.items to authenticated;
+grant insert(category,title,description,stage,occasion,status,copies,image_paths,image_path,video_path,audio_path,video_link,sort_order),
+      update(category,title,description,stage,occasion,status,copies,image_paths,image_path,video_path,audio_path,video_link,sort_order) on public.items to authenticated;
 create policy members_read_items on public.items for select to authenticated using ((select private.is_member(false)));
 create policy admin_insert_items on public.items for insert to authenticated with check ((select private.is_member(true)));
 create policy admin_update_items on public.items for update to authenticated using ((select private.is_member(true))) with check ((select private.is_member(true)));
@@ -79,6 +85,12 @@ alter table public.service_weekdays enable row level security;
 revoke all on public.service_weekdays from public, anon, authenticated;
 grant select on public.service_weekdays to authenticated;
 create policy members_read_service_days on public.service_weekdays for select to authenticated using ((select private.is_member(false)));
+create table public.service_occasions (day date primary key, label text not null check(length(btrim(label)) between 1 and 120));
+alter table public.service_occasions enable row level security;
+revoke all on public.service_occasions from public, anon, authenticated;
+grant select,insert,update,delete on public.service_occasions to authenticated;
+create policy members_read_occasions on public.service_occasions for select to authenticated using ((select private.is_member(false)));
+create policy admin_change_occasions on public.service_occasions for all to authenticated using ((select private.is_member(true))) with check ((select private.is_member(true)));
 create table public.requests (
   id uuid primary key default gen_random_uuid(),
   requester_id uuid not null default auth.uid() references public.profiles(id),
@@ -94,7 +106,7 @@ declare target record; row_item jsonb; actual record; updated_items jsonb := '[]
 begin
   if not private.is_member(false) then raise exception 'not a centre member' using errcode='42501'; end if;
   if not private.valid_request_items(new.items) then raise exception 'invalid request items' using errcode='22023'; end if;
-  if new.needed_on < (now() at time zone 'Africa/Cairo')::date or not exists(select 1 from public.service_weekdays where isodow = extract(isodow from new.needed_on)) then raise exception 'unavailable service date' using errcode='22023'; end if;
+  if new.needed_on < (now() at time zone 'Africa/Cairo')::date or (not exists(select 1 from public.service_occasions where day=new.needed_on) and not exists(select 1 from public.service_weekdays d join public.profiles p on p.id=(select auth.uid()) where d.isodow=extract(isodow from new.needed_on) and (p.role='admin' or d.isodow=any(p.allowed_days)))) then raise exception 'unavailable service date' using errcode='22023'; end if;
   new.lesson := btrim(new.lesson);
   select full_name into new.requester_name from public.profiles where id=(select auth.uid());
   for target in
@@ -153,7 +165,7 @@ revoke all on public.requests from public, anon, authenticated;
 grant select on public.requests to authenticated;
 grant insert(period,needed_on,lesson,items) on public.requests to authenticated;
 create policy members_send_request on public.requests for insert to authenticated with check ((select private.is_member(false)) and requester_id=(select auth.uid()));
-create policy admin_read_requests on public.requests for select to authenticated using ((select private.is_member(true)));
+create policy members_read_requests on public.requests for select to authenticated using ((select private.is_member(true)) or ((select private.is_member(false)) and requester_id=(select auth.uid())));
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('catalog-media','catalog-media',false,41943040,array['image/jpeg','image/png','image/webp','video/mp4','video/webm','audio/mpeg','audio/mp4','audio/ogg','audio/wav']);
 create policy members_read_media on storage.objects for select to authenticated using (bucket_id='catalog-media' and (select private.is_member(false)));
@@ -167,5 +179,46 @@ language sql stable set search_path='' as $$
 $$;
 revoke execute on function public.sheet_export_snapshot() from public, anon, authenticated;
 grant select on public.requests,public.items to service_role;
+grant select,insert,update on public.profiles to service_role;
 grant execute on function public.sheet_export_snapshot() to service_role;
+create table public.announcements(id uuid primary key default gen_random_uuid(),body text not null check(length(btrim(body)) between 1 and 280),posted_at timestamptz not null default now(),live boolean not null default true);
+create unique index announcements_single_live on public.announcements(live) where live;
+alter table public.announcements enable row level security;
+revoke all on public.announcements from public, anon, authenticated;
+grant select on public.announcements to authenticated;
+create policy announcements_for_members on public.announcements for select to authenticated using ((select private.is_member(true)) or (live and (select private.is_member(false))));
+create function public.set_announcement(p_body text) returns void language plpgsql security definer set search_path='' as $$
+begin
+  if not private.is_member(true) then raise exception 'admin only' using errcode='42501'; end if;
+  perform pg_advisory_xact_lock(4900251);
+  update public.announcements set live=false where live;
+  if p_body is not null then insert into public.announcements(body) values(btrim(p_body)); end if;
+  delete from public.announcements where id in (select id from public.announcements where not live order by posted_at desc,id offset 7);
+end;
+$$;
+revoke execute on function public.set_announcement(text) from public,anon;
+grant execute on function public.set_announcement(text) to authenticated;
+create table public.announcement_receipts(announcement_id uuid not null references public.announcements on delete cascade,servant_id uuid not null references public.profiles on delete cascade,seen_at timestamptz,primary key(announcement_id,servant_id));
+alter table public.announcement_receipts enable row level security;
+revoke all on public.announcement_receipts from public,anon,authenticated;
+grant select on public.announcement_receipts to authenticated;
+create policy announcement_admin_receipts on public.announcement_receipts for select to authenticated using ((select private.is_member(true)));
+create function private.announcement_audience() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ insert into public.announcement_receipts(announcement_id,servant_id) select new.id,id from public.profiles where role='servant' and active on conflict do nothing;
+ return new;
+end;
+$$;
+revoke execute on function private.announcement_audience() from public;
+create trigger announcement_audience after insert on public.announcements for each row execute function private.announcement_audience();
+create function public.mark_announcement_seen(p_id uuid) returns void language plpgsql security definer set search_path='' as $$
+begin
+ if not exists(select 1 from public.profiles where id=(select auth.uid()) and active and role='servant') then return; end if;
+ if not exists(select 1 from public.announcements where id=p_id and live) then return; end if;
+ insert into public.announcement_receipts(announcement_id,servant_id,seen_at) values(p_id,(select auth.uid()),now())
+ on conflict(announcement_id,servant_id) do update set seen_at=excluded.seen_at where public.announcement_receipts.seen_at is null;
+end;
+$$;
+revoke execute on function public.mark_announcement_seen(uuid) from public,anon;
+grant execute on function public.mark_announcement_seen(uuid) to authenticated;
 commit;
