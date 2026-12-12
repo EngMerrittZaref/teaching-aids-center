@@ -53,6 +53,17 @@ export function initPeople(){
     field.type=field.type==='password'?'text':'password';
     $('showPassword').textContent=field.type==='password'?'إظهار':'إخفاء';
   };
+  $('newPassword').onclick=()=>{
+    const f=$('servantForm'),field=f.elements.password;
+    const bytes=new Uint8Array(12);crypto.getRandomValues(bytes);
+    const alphabet='abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out='';for(const b of bytes)out+=alphabet[b%alphabet.length];
+    const password=out.slice(0,4)+'-'+out.slice(4,8)+'-'+out.slice(8,12);
+    field.value=password;field.type='text';$('showPassword').textContent='إخفاء';
+    $('servantNotice').textContent='كلمة مرور جديدة جاهزة. دوسي «حفظ الحساب» عشان تتسجل وتظهرلك تاني مع زرار النسخ.';
+    $('passwordOnce').classList.add('hidden');
+    f.querySelector('[type=submit]').focus();
+  };
   $('copyPassword').onclick=async()=>{
     const value=$('passwordValue').textContent;
     try{await navigator.clipboard.writeText(value);$('copyPassword').textContent='تم النسخ ✓';setTimeout(()=>{$('copyPassword').textContent='نسخ كلمة المرور';},2500);}
