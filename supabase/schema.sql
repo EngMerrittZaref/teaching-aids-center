@@ -32,6 +32,8 @@ create table public.items (
   occasion text check(length(occasion)<=120),
   status text not null default 'available' check(status in ('available','borrowed','maintenance')),
   copies int not null default 1 check(copies between 0 and 9999),
+  held integer not null default 0 check(held between 0 and copies),
+  available_copies int generated always as (case when status='available' then copies-held else 0 end) stored,
   image_path text, video_path text, audio_path text,
   video_link text check(length(video_link)<=1800 and video_link ~ '^https://'),
   sort_order int not null default 0,
@@ -39,7 +41,9 @@ create table public.items (
 );
 alter table public.items enable row level security;
 revoke all on public.items from public, anon, authenticated;
-grant select, insert, update on public.items to authenticated;
+grant select on public.items to authenticated;
+grant insert(category,title,description,stage,occasion,status,copies,image_path,video_path,audio_path,video_link,sort_order),
+      update(category,title,description,stage,occasion,status,copies,image_path,video_path,audio_path,video_link,sort_order) on public.items to authenticated;
 create policy members_read_items on public.items for select to authenticated using ((select private.is_member(false)));
 create policy admin_insert_items on public.items for insert to authenticated with check ((select private.is_member(true)));
 create policy admin_update_items on public.items for update to authenticated using ((select private.is_member(true))) with check ((select private.is_member(true)));
@@ -59,8 +63,9 @@ begin
        or length(row_item->>'details') > 1500
        or not (row_item ? 'quantity')
        or jsonb_typeof(row_item->'quantity') not in ('null','number')
-       or row_item - array['category','item_name','quantity','details'] <> '{}'::jsonb
+       or row_item - array['category','item_name','quantity','details','item_id'] <> '{}'::jsonb
        then return false; end if;
+    if row_item ? 'item_id' and (jsonb_typeof(row_item->'item_id') is distinct from 'string' or (row_item->>'item_id') !~ '^[0-9a-fA-F-]{36}$' or jsonb_typeof(row_item->'quantity') <> 'number') then return false; end if;
     if jsonb_typeof(row_item->'quantity') = 'number' and (row_item->>'quantity' !~ '^[1-9][0-9]{0,4}$') then return false; end if;
   end loop;
   return true;
@@ -68,27 +73,85 @@ end;
 $$;
 revoke execute on function private.valid_request_items(jsonb) from public;
 grant execute on function private.valid_request_items(jsonb) to authenticated;
+create table public.service_weekdays (isodow integer primary key check(isodow between 1 and 7));
+insert into public.service_weekdays values (5),(6),(7);
+alter table public.service_weekdays enable row level security;
+revoke all on public.service_weekdays from public, anon, authenticated;
+grant select on public.service_weekdays to authenticated;
+create policy members_read_service_days on public.service_weekdays for select to authenticated using ((select private.is_member(false)));
 create table public.requests (
   id uuid primary key default gen_random_uuid(),
   requester_id uuid not null default auth.uid() references public.profiles(id),
   requester_name text not null check(length(trim(requester_name)) between 1 and 120),
   period text not null check(period in ('week','month','year','other')),
-  needed_on date,
-  items jsonb not null check(private.valid_request_items(items)),
+  needed_on date not null,
+  lesson text not null check(length(btrim(lesson)) between 1 and 160),
+  items jsonb not null,
   created_at timestamptz not null default now()
 );
-create function private.attach_requester_name() returns trigger language plpgsql set search_path='' as $$
+create function private.reserve_request() returns trigger language plpgsql security definer set search_path='' as $$
+declare target record; row_item jsonb; actual record; updated_items jsonb := '[]';
 begin
+  if not private.is_member(false) then raise exception 'not a centre member' using errcode='42501'; end if;
+  if not private.valid_request_items(new.items) then raise exception 'invalid request items' using errcode='22023'; end if;
+  if new.needed_on < (now() at time zone 'Africa/Cairo')::date or not exists(select 1 from public.service_weekdays where isodow = extract(isodow from new.needed_on)) then raise exception 'unavailable service date' using errcode='22023'; end if;
+  new.lesson := btrim(new.lesson);
   select full_name into new.requester_name from public.profiles where id=(select auth.uid());
+  for target in
+    select (j->>'item_id')::uuid as id, sum((j->>'quantity')::integer)::integer as qty
+    from jsonb_array_elements(new.items) as lines(j) where j ? 'item_id'
+    group by 1 order by 1
+  loop
+    update public.items set held=held+target.qty where id=target.id and available_copies>=target.qty;
+    if not found then raise exception 'insufficient catalogue stock' using errcode='P0001'; end if;
+  end loop;
+  for row_item in select value from jsonb_array_elements(new.items) loop
+    if row_item ? 'item_id' then
+      select title,category into strict actual from public.items where id=(row_item->>'item_id')::uuid;
+      row_item := row_item || jsonb_build_object('category',actual.category,'item_name',actual.title,'state','pending');
+    else
+      row_item := row_item || jsonb_build_object('state','unreserved');
+    end if;
+    updated_items := updated_items || jsonb_build_array(row_item);
+  end loop;
+  new.items := updated_items;
   return new;
 end;
 $$;
-revoke execute on function private.attach_requester_name() from public;
-create trigger attach_requester_name before insert on public.requests for each row execute function private.attach_requester_name();
+revoke execute on function private.reserve_request() from public;
+create trigger reserve_request before insert on public.requests for each row execute function private.reserve_request();
+create function public.set_request_line_state(p_request uuid, p_line integer, p_next text) returns text
+language plpgsql security definer set search_path='' as $$
+declare current_items jsonb; item jsonb; previous text;
+begin
+  if not private.is_member(true) then raise exception 'admin only' using errcode='42501'; end if;
+  if p_line is null or p_line < 0 or p_next is null then raise exception 'invalid line' using errcode='22023'; end if;
+  select items into current_items from public.requests where id=p_request for update;
+  item := current_items->p_line;
+  if item is null then raise exception 'missing line' using errcode='22023'; end if;
+  previous := item->>'state';
+  if previous=p_next then return previous; end if;
+  if not ((previous='pending' and p_next in ('approved','cancelled')) or
+          (previous='approved' and p_next in ('handed_over','cancelled')) or
+          (previous='handed_over' and p_next in ('returned','consumed'))) then
+    raise exception 'invalid status transition' using errcode='22023';
+  end if;
+  if p_next in ('cancelled','returned','consumed') then
+    update public.items set held=held-(item->>'quantity')::integer,
+      copies=copies-case when p_next='consumed' then (item->>'quantity')::integer else 0 end
+      where id=(item->>'item_id')::uuid and held>=(item->>'quantity')::integer;
+    if not found then raise exception 'stock ledger mismatch'; end if;
+  end if;
+  update public.requests set items=jsonb_set(current_items,array[p_line::text,'state'],to_jsonb(p_next)) where id=p_request;
+  return p_next;
+end;
+$$;
+revoke execute on function public.set_request_line_state(uuid,integer,text) from public, anon;
+grant execute on function public.set_request_line_state(uuid,integer,text) to authenticated;
 alter table public.requests enable row level security;
 revoke all on public.requests from public, anon, authenticated;
 grant select on public.requests to authenticated;
-grant insert(period,needed_on,items) on public.requests to authenticated;
+grant insert(period,needed_on,lesson,items) on public.requests to authenticated;
 create policy members_send_request on public.requests for insert to authenticated with check ((select private.is_member(false)) and requester_id=(select auth.uid()));
 create policy admin_read_requests on public.requests for select to authenticated using ((select private.is_member(true)));
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
@@ -96,4 +159,13 @@ values('catalog-media','catalog-media',false,41943040,array['image/jpeg','image/
 create policy members_read_media on storage.objects for select to authenticated using (bucket_id='catalog-media' and (select private.is_member(false)));
 create policy admin_add_media on storage.objects for insert to authenticated with check (bucket_id='catalog-media' and (select private.is_member(true)));
 create policy admin_remove_media on storage.objects for delete to authenticated using (bucket_id='catalog-media' and (select private.is_member(true)));
+create function public.sheet_export_snapshot() returns jsonb
+language sql stable set search_path='' as $$
+  select jsonb_build_object('refreshed_at',now(),
+    'requests',coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'requester_name',r.requester_name,'period',r.period,'needed_on',r.needed_on,'lesson',r.lesson,'items',r.items,'created_at',r.created_at) order by r.created_at desc,r.id) from public.requests r),'[]'::jsonb),
+    'stock',coalesce((select jsonb_agg(jsonb_build_object('id',i.id,'category',i.category,'title',i.title,'total',i.copies,'held',i.held,'available',i.available_copies) order by i.category,i.title,i.id) from public.items i),'[]'::jsonb));
+$$;
+revoke execute on function public.sheet_export_snapshot() from public, anon, authenticated;
+grant select on public.requests,public.items to service_role;
+grant execute on function public.sheet_export_snapshot() to service_role;
 commit;

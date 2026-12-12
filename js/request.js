@@ -16,6 +16,38 @@ async function init(){
   form.requester_name.value=profile.full_name;
   const area=document.querySelector('#requestItems'), add=document.querySelector('#addItem');
   const notice=document.querySelector('#notice'), submit=form.querySelector('button[type=submit]');
+  const stock=new Map();
+  const serviceChoices=document.querySelector('#serviceChoices');
+  const moreDays=document.querySelector('#moreDays');
+  const cairo=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'});
+  const labelDate=new Intl.DateTimeFormat('ar-EG',{timeZone:'UTC',dateStyle:'full'});
+  const {data:days,error:daysError}=await sb.from('service_weekdays').select('isodow');
+  if(daysError||!days?.length){form.before('تعذر تحميل أيام الخدمة. حدّث الصفحة وحاول تاني.');return;}
+  const allowed=new Set(days.map(d=>d.isodow));
+  const today=Object.fromEntries(cairo.formatToParts(new Date()).map(p=>[p.type,p.value]));
+  const current=new Date(Date.UTC(Number(today.year),Number(today.month)-1,Number(today.day)));
+  for(let i=0,count=0;i<112 && count<15;i++){
+    const day=current.getUTCDay()||7;
+    if(allowed.has(day)){
+      const label=document.createElement('label');label.className=day===5?'service-day friday':'service-day';label.hidden=count>=6;
+      const radio=document.createElement('input');radio.type='radio';radio.name='needed_on';radio.value=current.toISOString().slice(0,10);radio.required=count===0;
+      label.append(radio,document.createTextNode(labelDate.format(current)));serviceChoices.append(label);count++;
+    }
+    current.setUTCDate(current.getUTCDate()+1);
+  }
+  moreDays.hidden=serviceChoices.children.length<=6;
+  moreDays.onclick=()=>{const extra=[...serviceChoices.children].slice(6);for(const day of extra)day.hidden=false;moreDays.hidden=true;extra[0]?.querySelector('input').focus();};
+  async function loadStock(){
+    const next=new Map();
+    for(let from=0;;from+=500){
+      const {data,error}=await sb.from('items').select('id,title,category,available_copies').order('id').range(from,from+499);
+      if(error)throw error;
+      for(const x of data)next.set(x.id,x);
+      if(data.length<500)break;
+    }
+    stock.clear();for(const [id,item] of next)stock.set(id,item);
+  }
+  try{await loadStock();}catch{form.before('تعذر تحميل الكتالوج. حدّث الصفحة وحاول تاني.');return;}
   const options='<option value="">اختار القسم</option>'+CATEGORIES.map(c=>`<option value="${c.key}">${esc(c.name)}</option>`).join('')+'<option value="other">أخرى</option>';
   let rowId=0;
   const qtyFormat=new Intl.NumberFormat('ar-EG');
@@ -34,13 +66,38 @@ async function init(){
     const inputId=`request-section-${++rowId}`;
     row.innerHTML=`<legend></legend><button type="button" class="btn line small remove-line">حذف الاحتياج</button>
     <div class="field"><label for="${inputId}">القسم</label><select id="${inputId}" data-field="category" required>${options}</select></div>
-    <label class="field"><strong>الاحتياج</strong><input data-field="item_name" type="text" maxlength="160" required></label>
+    <label class="field"><strong>عنصر من الكتالوج</strong><select data-field="stock" required></select></label>
+    <p class="stock-note" data-field="stockNote"></p>
+    <label class="field" data-field="free"><strong>الاحتياج</strong><input data-field="item_name" type="text" maxlength="160" required></label>
     <label class="field"><strong>العدد</strong><input data-field="quantity" type="number" min="1" max="99999" step="1" required></label>
     <label class="no-qty"><input data-field="none" type="checkbox"> لا يوجد عدد محدد</label>
     <label class="field"><strong>التفاصيل</strong><textarea data-field="details" maxlength="1500" placeholder="مثلاً: اسم الدرس أو المناسبة، والمقاس أو اللون لو مهم."></textarea></label>`;
     const field=k=>row.querySelector(`[data-field=${k}]`);
-    if(prefill){field('category').value=prefill.category;field('item_name').value=prefill.title;}
-    field('none').onchange=()=>{field('quantity').disabled=field('none').checked;field('quantity').required=!field('none').checked;};
+    function choices(){
+      const picker=field('stock'), selected=picker.value;
+      picker.replaceChildren(new Option('اختار عنصر',''));
+      for(const entry of stock.values()) if(entry.category===field('category').value){
+        const amount=entry.available_copies;
+        const option=new Option(`${entry.title} (${amount>0?'المتاح: '+qtyFormat.format(amount):'غير متاح'})`,entry.id);
+        option.disabled=amount<=0; picker.add(option);
+      }
+      picker.add(new Option('احتياج غير موجود في الكتالوج','free'));
+      picker.value=Array.from(picker.options).some(o=>o.value===selected)?selected:'';
+      state();
+    }
+    function state(){
+      const selection=field('stock').value, tracked=stock.get(selection), free=selection==='free';
+      field('free').hidden=!free; field('item_name').disabled=!free; field('item_name').required=free;
+      const none=field('none');none.closest('label').hidden=!free;none.disabled=!free;
+      const qty=field('quantity');qty.disabled=(!free&&!tracked)||(free&&none.checked);qty.required=!qty.disabled;
+      qty.max=tracked?.available_copies??99999;
+      field('stockNote').textContent=tracked?`المتاح دلوقتي: ${qtyFormat.format(tracked.available_copies)}`:free?'البند ده مش هيحجز عدد من الكتالوج.':'';
+      field('stock').setCustomValidity(tracked && tracked.available_copies<=0?'العنصر غير متاح للطلب.':'');
+    }
+    field('none').onchange=state;field('stock').onchange=state;field('category').onchange=()=>{field('stock').value='';choices();};
+    if(prefill)field('category').value=prefill.category;
+    choices();if(prefill){field('stock').value=prefill.id;state();}
+    row.refreshStock=choices;
     row.querySelector('.remove-line').onclick=()=>{
       if(area.children.length===1)return;
       const next=row.nextElementSibling||row.previousElementSibling;row.remove();refresh();
@@ -50,24 +107,38 @@ async function init(){
   }
   const id=new URLSearchParams(location.search).get('item');
   let prefill;
-  if(id && /^[0-9a-f-]{36}$/i.test(id)) {const {data}=await sb.from('items').select('title,category').eq('id',id).maybeSingle();prefill=data;}
+  if(id) prefill=stock.get(id);
   line(prefill);add.onclick=()=>line(null,true);
   form.classList.remove('hidden');
   form.addEventListener('submit',async e=>{
     e.preventDefault();
     submit.disabled=true;notice.textContent='جاري إرسال الطلب…';
     try {
+      const used=new Map();
       const items=[...area.children].map(row=>{
         const field=k=>row.querySelector(`[data-field=${k}]`);
-        const item_name=field('item_name').value.trim(); if(!item_name)throw Error('Blank need');
-        return {category:field('category').value,item_name,quantity:field('none').checked?null:Number(field('quantity').value),details:field('details').value.trim()};
+        const tracked=stock.get(field('stock').value);
+        const item_name=tracked?.title??field('item_name').value.trim();
+        if(!item_name)throw Error('Blank need');
+        const quantity=!tracked&&field('none').checked?null:Number(field('quantity').value);
+        if(tracked){
+          const total=(used.get(tracked.id)||0)+quantity;used.set(tracked.id,total);
+          if(total>tracked.available_copies) throw Object.assign(Error('Stock'),{code:'P0001'});
+        }
+        return {category:field('category').value,item_name,quantity,details:field('details').value.trim(),...(tracked?{item_id:tracked.id}:{})};
       });
-      const {error}=await sb.from('requests').insert({period:form.period.value,needed_on:form.needed_on.value||null,items});
+      const {error}=await sb.from('requests').insert({period:form.period.value,needed_on:form.elements.needed_on.value,lesson:form.lesson.value.trim(),items});
       if(error) throw error;
-      form.reset();form.requester_name.value=profile.full_name;area.replaceChildren();line();
+      form.reset();form.requester_name.value=profile.full_name;area.replaceChildren();
+      try{await loadStock();line();}catch{form.querySelectorAll("button").forEach(b=>b.disabled=true);line();submit.dataset.stockFailed="true";}
       notice.textContent='تم إرسال طلبك بكل احتياجاته لمسؤولة المركز.';
-    } catch {notice.textContent='الطلب ما اتبعتش. راجع البيانات وحاول تاني.';}
-    finally {submit.disabled=false;}
+    } catch(err){
+      if(err?.code==='P0001'){
+        notice.textContent='العدد المطلوب أكبر من المتاح دلوقتي. راجع الأعداد وحاول تاني. مفيش أي بند اتحجز.';
+        try{await loadStock();for(const row of area.children)row.refreshStock();}catch{}
+      }else notice.textContent='الطلب ما اتبعتش. راجع البيانات وحاول تاني.';
+    }
+    finally {submit.disabled=submit.dataset.stockFailed==="true";}
   });
 }
 init();

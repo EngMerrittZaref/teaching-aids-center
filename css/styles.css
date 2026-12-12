@@ -194,3 +194,15 @@ fieldset.line-card{min-width:0;margin-inline:0}
 .story-close{background:#fff5dd}
 input[type=url]{width:100%;border:1px solid var(--line);background:#fff;border-radius:12px;padding:11px 12px;font:inherit;color:var(--ink)}
 .catalog-audio{width:100%;margin-bottom:10px}
+.stock-note{font-size:13px;color:var(--brand-dark);margin:0 0 10px}
+.stock-note:empty,.line-card [hidden]{display:none}
+.line-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.service-days{padding:0;border:0;margin:0 0 14px;min-width:0}
+.service-days legend{font-size:13px;font-weight:700;margin-bottom:6px}
+.service-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:7px}
+.service-day{display:flex;align-items:center;gap:6px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:6px;font-size:12px;cursor:pointer;background:white}
+.service-day[hidden]{display:none}
+.service-day.friday{background:#fff4db;border-color:#c9a24a;color:var(--brand-dark);font-weight:700}
+.service-day:has(input:checked){outline:2px solid var(--brand);outline-offset:-2px}
+.service-day input{accent-color:var(--brand)}
+#moreDays:not([hidden]){margin-top:8px}

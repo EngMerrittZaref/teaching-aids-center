@@ -1,0 +1,2 @@
+[functions.sheet-export]
+verify_jwt = false

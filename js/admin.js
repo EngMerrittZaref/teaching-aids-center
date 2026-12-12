@@ -4,13 +4,33 @@ const PERIOD={week:'أسبوعية',month:'شهرية',year:'سنوية',other:'
 const dateFmt=new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Cairo'});
 const PAGE=100; let offset=0, generation=0, catalogue=[];
 const requestQuery=()=>{
-  let q=sb.from('requests').select('id,requester_name,period,needed_on,items,created_at').order('created_at',{ascending:false}).order('id');
-  return $('filter').value ? q.eq('period',$('filter').value) : q;
+  let q=sb.from('requests').select('id,requester_name,period,needed_on,lesson,items,created_at').order('created_at',{ascending:false}).order('id');
+  const lesson=$('lessonFilter').value.trim().replaceAll('\\','\\\\').replaceAll('%','\\%').replaceAll('_','\\_').replaceAll('*','');
+  if(lesson)q=q.ilike('lesson',`%${lesson}%`);
+  if($('filter').value)q=q.eq('period',$('filter').value);
+  return q;
 };
 const sectionName=key=>key==='other'?'أخرى':catOf(key).name;
+const STATE={pending:'في انتظار الموافقة',approved:'تمت الموافقة',handed_over:'تم التسليم',returned:'تم الإرجاع',cancelled:'ملغي',consumed:'تم الاستهلاك',unreserved:'بدون حجز'};
+const ACTION={pending:[['approved','موافقة'],['cancelled','رفض وإتاحة العدد']],approved:[['handed_over','تسجيل التسليم'],['cancelled','إلغاء الحجز']],handed_over:[['returned','تسجيل الإرجاع'],['consumed','تسجيل الاستهلاك']]};
+const HOLDS=new Set(['pending','approved','handed_over']);
 function requestCard(r){
-  const lines=r.items.map(i=>`<li><strong>${esc(i.item_name)}</strong><p>القسم: ${esc(sectionName(i.category))} · العدد: ${esc(i.quantity??'لا يوجد')}</p>${i.details?`<p dir="auto">${esc(i.details)}</p>`:''}</li>`).join('');
-  return `<article class="req"><header><h3>${esc(r.requester_name)}</h3><span class="when">${esc(dateFmt.format(new Date(r.created_at)))}</span></header><p>${esc(PERIOD[r.period])}${r.needed_on?` · مطلوب يوم: <bdi>${esc(r.needed_on)}</bdi>`:''}</p><ol class="req-items">${lines}</ol></article>`;
+  const lines=r.items.map((i,index)=>{
+    const actions=(ACTION[i.state]||[]).map(([key,label])=>`<button type="button" class="btn line small line-action" data-request="${esc(r.id)}" data-line="${index}" data-next="${key}">${label}</button>`).join('');
+    return `<li><strong>${esc(i.item_name)}</strong><p>القسم: ${esc(sectionName(i.category))} · العدد: ${esc(i.quantity??'لا يوجد')}</p><p><span class="badge">${esc(STATE[i.state])}</span>${HOLDS.has(i.state)?` · المحجوز: ${esc(i.quantity)}`:''}</p>${i.details?`<p dir="auto">${esc(i.details)}</p>`:''}${actions?`<div class="line-actions">${actions}</div>`:''}</li>`;
+  }).join('');
+  return `<article class="req"><header><h3>${esc(r.lesson)}</h3><span class="when">${esc(dateFmt.format(new Date(r.created_at)))}</span></header><p>${esc(r.requester_name)} · ${esc(PERIOD[r.period])} · تاريخ الخدمة: <bdi>${esc(r.needed_on)}</bdi></p><ol class="req-items">${lines}</ol></article>`;
+}
+async function takeAction(e){
+  const button=e.target.closest('.line-action');if(!button)return;
+  const next=button.dataset.next;
+  if(['cancelled','returned','consumed'].includes(next) && !confirm(`${button.textContent}؟`))return;
+  button.disabled=true;
+  try{
+    const {error}=await sb.rpc('set_request_line_state',{p_request:button.dataset.request,p_line:Number(button.dataset.line),p_next:next});
+    if(error)throw error;
+    await loadRequests();catalogue=[];
+  }catch{$('notice').textContent='تعذر تحديث الحالة. حدّثي الصفحة وحاولي مرة تانية.';button.disabled=false;}
 }
 async function loadRequests(reset=true){
   const current=++generation, start=reset?0:offset;
@@ -34,13 +54,36 @@ const csvCell=value=>{
   const safe=/^\s*[=+\-@\t\r\n＝＋－＠]/u.test(s)||/^[\t\r\n]/.test(s)?"'"+s:s;
   return '"'+safe.replaceAll('"','""')+'"';
 };
+async function fetchAll(q){
+  const rows=[];
+  for(let from=0;;from+=PAGE){const {data,error}=await q.range(from,from+PAGE-1);if(error)throw error;rows.push(...data);if(data.length<PAGE)return rows;}
+}
+async function loadLessons(){
+  $('lessonCards').textContent='جاري تحميل ملخص الدروس…';
+  try{
+    const all=await fetchAll(sb.from('requests').select('id,lesson,items').order('id'));
+    const groups=new Map();
+    for(const r of all){
+      const key=r.lesson.trim().replace(/\s+/g,' ').toLowerCase();
+      if(!groups.has(key))groups.set(key,{name:r.lesson,items:new Map()});
+      const group=groups.get(key).items;
+      for(const i of r.items){
+        if(i.state==='cancelled')continue;
+        const k=i.item_id||`${i.category}\u0000${i.item_name.trim().toLowerCase()}`;
+        if(!group.has(k))group.set(k,{name:i.item_name,section:i.category,total:0,noCount:0});
+        const x=group.get(k);if(i.quantity==null)x.noCount++;else x.total+=i.quantity;
+      }
+    }
+    $('lessonCards').innerHTML=[...groups.values()].filter(g=>g.items.size).sort((a,b)=>a.name.localeCompare(b.name,'ar')).map(g=>`<section class="req"><h3>${esc(g.name)}</h3><ul class="req-items">${[...g.items.values()].map(i=>`<li>${esc(i.name)} · ${esc(sectionName(i.section))} · الإجمالي: ${i.total}${i.noCount?` · بنود بدون عدد: ${i.noCount}`:''}</li>`).join('')}</ul></section>`).join('')||'<p class="empty">لا توجد دروس لها طلبات.</p>';
+  }catch{$('lessonCards').textContent='تعذر تحميل الملخص. حاولي مرة تانية.';}
+}
 async function download(){
   const button=$('export');button.disabled=true; $('notice').textContent='جاري تجهيز الملف…';
   try{
-    const q=requestQuery();
-    const all=[];
-    for(let i=0;;i+=PAGE){const {data,error}=await q.range(i,i+PAGE-1);if(error)throw error;all.push(...data);if(data.length<PAGE)break;}
-    const rows=[['معرّف الطلب','رقم البند','تاريخ الإرسال','اسم الخادم','الفترة','مطلوب يوم','القسم','الاحتياج','العدد','التفاصيل'],...all.flatMap(r=>r.items.map((i,index)=>[r.id,index+1,dateFmt.format(new Date(r.created_at)),r.requester_name,PERIOD[r.period],r.needed_on,sectionName(i.category),i.item_name,i.quantity??'لا يوجد',i.details]))];
+    const all=await fetchAll(requestQuery());
+    const current=await fetchAll(sb.from('items').select('id,available_copies').order('id'));
+    const stock=new Map(current.map(i=>[i.id,i.available_copies]));
+    const rows=[['معرّف الطلب','رقم البند','تاريخ الإرسال','اسم الخادم','الفترة','تاريخ الخدمة','الدرس','القسم','الاحتياج','العدد','الحالة','المحجوز من الطلب','المتاح حاليًا','التفاصيل'],...all.flatMap(r=>r.items.map((i,index)=>[r.id,index+1,dateFmt.format(new Date(r.created_at)),r.requester_name,PERIOD[r.period],r.needed_on,r.lesson,sectionName(i.category),i.item_name,i.quantity??'لا يوجد',STATE[i.state],HOLDS.has(i.state)?i.quantity:0,stock.get(i.item_id),i.details]))];
     const url=URL.createObjectURL(new Blob(['\ufeff'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
     const a=document.createElement('a');a.href=url;a.download='teaching-aids-requests.csv';a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);$('notice').textContent='';
   }catch{$('notice').textContent='تعذر تجهيز الملف.';}
@@ -50,7 +93,7 @@ async function loadItems(){
   const {data,error}=await sb.from('items').select('*').order('title');
   if(error){$('itemNotice').textContent='تعذر تحميل العناصر.';return;}
   catalogue=data;
-  $('editItem').innerHTML='<option value="">إضافة عنصر جديد</option>'+data.map(r=>`<option value="${esc(r.id)}">${esc(catOf(r.category).name)} · ${esc(r.title)}</option>`).join('');
+  $('editItem').innerHTML='<option value="">إضافة عنصر جديد</option>'+data.map(r=>`<option value="${esc(r.id)}">${esc(catOf(r.category).name)} · ${esc(r.title)} (المتاح: ${esc(r.available_copies)})</option>`).join('');
 }
 const mime={image:{'image/jpeg':'jpg','image/png':'png','image/webp':'webp'},video:{'video/mp4':'mp4','video/webm':'webm'},audio:{'audio/mpeg':'mp3','audio/mp4':'m4a','audio/ogg':'ogg','audio/wav':'wav'}};
 async function saveItem(e){
@@ -87,14 +130,17 @@ async function saveItem(e){
 async function init(){
   if(!await requireAdmin())return;
   renderHeader('admin'); $('admin').classList.remove('hidden');
-  const show=items=>{for(const [x,v] of [['items',items],['requests',!items]]) $(x).classList.toggle('hidden',!v);$('showItems').classList.toggle('on',items);$('showRequests').classList.toggle('on',!items);};
-  $('showItems').onclick=()=>{show(true); if(!catalogue.length) loadItems();}; $('showRequests').onclick=()=>show(false);
-  $('filter').onchange=()=>loadRequests(); $('more').onclick=()=>loadRequests(false); $('export').onclick=download;
+  const tabs={items:'showItems',requests:'showRequests',lessonSummary:'showLessons'};
+  const show=id=>{for(const [section,button] of Object.entries(tabs)){$(section).classList.toggle('hidden',section!==id);$(button).classList.toggle('on',section===id);}};
+  $('showItems').onclick=()=>{show('items'); if(!catalogue.length) loadItems();};
+  $('showRequests').onclick=()=>show('requests');
+  $('showLessons').onclick=()=>{show('lessonSummary');loadLessons();};
+  $('filter').onchange=()=>loadRequests();let timer;$('lessonFilter').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>loadRequests(),250);};$('results').onclick=takeAction; $('more').onclick=()=>loadRequests(false); $('export').onclick=download;
   $('itemCategory').innerHTML='<option value="">اختاري القسم</option>'+CATEGORIES.map(c=>`<option value="${c.key}">${esc(c.name)}</option>`).join('');
   $('itemStage').innerHTML='<option value="">كل المراحل</option>'+STAGES.map(s=>`<option>${esc(s)}</option>`).join('');
   $('editItem').onchange=()=>{
     const f=$('itemForm'), id=$('editItem').value, item=catalogue.find(x=>x.id===id);
-    f.reset();$('editItem').value=id;$('itemHeading').textContent=item?'تعديل العنصر':'إضافة عنصر';$('itemNotice').textContent='';
+    f.reset();$('editItem').value=id;$('itemHeading').textContent=item?'تعديل العنصر':'إضافة عنصر';$('itemNotice').textContent='';$('stockSummary').textContent=item?`الإجمالي: ${item.copies} · المتاح الآن: ${item.available_copies} · في الحجز أو التسليم: ${item.held}`:'';
     for(const k of ['category','title','description','stage','occasion','status','copies','video_link']) if(item) f.elements[k].value=item[k]??'';
   };
   $('itemForm').onsubmit=saveItem;

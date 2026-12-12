@@ -39,7 +39,7 @@ async function load() {
   const grid = document.getElementById('grid');
   grid.innerHTML = '<div class="empty">بنجهّز العناصر…</div>';
   const { data, error } = await sb.from('items')
-    .select('id, category, title, description, stage, occasion, status, copies, image_path, video_path, audio_path, video_link, sort_order')
+    .select('id, category, title, description, stage, occasion, status, copies, available_copies, image_path, video_path, audio_path, video_link, sort_order')
     .eq('category', categoryKey)
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: false });
@@ -56,6 +56,11 @@ async function load() {
   }
   ALL=(data||[]).map(it=>({...it,image_url:links.get(it.image_path)}));
   paint();
+}
+
+function stockBadge(it){
+  const n=it.available_copies??0;
+  return n>0?`<span class="badge ok">المتاح: ${esc(n)}</span>`:`<span class="badge off">غير متاح</span>${it.status==='maintenance'?statusBadge(it.status):''}`;
 }
 
 function matches(it) {
@@ -79,7 +84,7 @@ function paint() {
       : `<span>${cat.icon}</span>`;
     const video = (it.video_path||it.video_link||it.audio_path) ? `<span class="play">${it.video_path||it.video_link?'▶ فيديو':'♪ صوت'}</span>` : '';
     const badges = [
-      statusBadge(it.status),
+      stockBadge(it),
       it.stage ? `<span class="badge">${esc(it.stage)}</span>` : '',
       it.occasion ? `<span class="badge">${esc(it.occasion)}</span>` : '',
       (it.copies > 1) ? `<span class="badge">${it.copies} نسخ</span>` : ''
@@ -129,11 +134,11 @@ async function openItem(it) {
     </div>
     ${vid}${audio?`<audio controls preload="metadata" src="${esc(audio)}" class="catalog-audio"></audio>`:''}${external?`<a class="btn line" href="${esc(external)}" target="_blank" rel="noopener noreferrer">فتح رابط الفيديو</a>`:''}${img}
     ${it.description ? `<p style="margin:0 0 8px;font-size:14px;color:#4a403b">${esc(it.description)}</p>` : ''}
-    <div class="meta" style="margin-bottom:10px">${statusBadge(it.status)}
+    <div class="meta" style="margin-bottom:10px">${stockBadge(it)}
       ${it.stage ? `<span class="badge">${esc(it.stage)}</span>` : ''}
       ${it.occasion ? `<span class="badge">${esc(it.occasion)}</span>` : ''}
     </div>
-    <a class="btn" href="request.html?item=${encodeURIComponent(it.id)}">اطلب العنصر ده</a>
+    ${it.available_copies>0?`<a class="btn" href="request.html?item=${encodeURIComponent(it.id)}">اطلب العنصر ده</a>`:'<p>العنصر غير متاح للطلب دلوقتي.</p>'}
   </div>`;
   ov.querySelector('.x').onclick = close;
   function close() { ov.remove(); }
