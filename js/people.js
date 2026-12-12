@@ -2,19 +2,23 @@ import {sb,esc} from './app.js';
 const $=x=>document.getElementById(x);
 const DAYS={1:'الاثنين',2:'الثلاثاء',3:'الأربعاء',4:'الخميس',5:'الجمعة',6:'السبت',7:'الأحد'};
 const DUTY={servant:'خادم',period:'خادم مسؤول الفترة',centre:'خادم مسؤول المركز'};
-let people=[],days=[],periods=[];
+let people=[],days=[],periods=[],stageLinks=[];
 export async function loadPeople(){
   const notice=$('servantNotice');
   try{
     const week=await sb.from('service_weekdays').select('isodow').order('isodow');if(week.error)throw week.error;days=week.data.map(d=>d.isodow);
     const per=await sb.from('service_periods').select('id,name,sort_order').order('sort_order');
     if(per.error)throw per.error;periods=per.data;
-    $('servantPeriod').innerHTML='<option value="">بدون فترة</option>'+periods.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+    
     $('periodCards').innerHTML=periods.map(x=>`<article class="req"><h3>${esc(x.name)}</h3><button type="button" class="btn line small" data-rename-period="${esc(x.id)}" data-name="${esc(x.name)}">تغيير الاسم</button><button type="button" class="btn line small" data-remove-period="${esc(x.id)}" data-name="${esc(x.name)}">حذف المرحلة</button></article>`).join('')||'<p>لسه مفيش مراحل.</p>';
     const all=[];for(let i=0;;i+=100){const {data,error}=await sb.from('profiles').select('id,full_name,username,allowed_days,active,duty,honorific,period_id,served_count').eq('role','servant').order('full_name').order('id').range(i,i+99);if(error)throw error;all.push(...data);if(data.length<100)break;}
-    people=all;const picker=$('servantPicker');picker.innerHTML='<option value="">إضافة خادم جديد</option>'+all.map(p=>`<option value="${esc(p.id)}">${esc(p.full_name)} (${esc(p.username)})</option>`).join('');
+    people=all;
+    const links=await sb.from('servant_stages').select('servant_id,period_id');
+    stageLinks=(links.data||[]);
+    const picker=$('servantPicker');picker.innerHTML='<option value="">إضافة خادم جديد</option>'+all.map(p=>`<option value="${esc(p.id)}">${esc(p.full_name)} (${esc(p.username)})</option>`).join('');
     $('servantCards').innerHTML=all.map(p=>{
-      const stage=(periods.find(x=>x.id===p.period_id)||{}).name||'بدون فترة';
+      const mine=stageLinks.filter(l=>l.servant_id===p.id).map(l=>periods.find(x=>x.id===l.period_id)).filter(Boolean).map(x=>x.name);
+      const stage=mine.length?mine.join('، '):'بدون مرحلة';
       const dayList=p.allowed_days.filter(d=>days.includes(d)).map(d=>DAYS[d]).join('، ')||'لم تُحدد أيام أسبوعية';
       return `<article class="req" data-edit="${esc(p.id)}" role="button" tabindex="0"><h3>${esc(p.full_name)}</h3><p><bdi>${esc(p.username)}</bdi> · ${esc(DUTY[p.duty]||DUTY.servant)}${p.honorific?' · '+(p.honorific==='miss'?'ميس':'أنكل'):''} · ${p.active?'مفعّل':'موقوف'}</p><p><strong>المرحلة:</strong> ${esc(stage)} · <strong>الأيام:</strong> ${esc(dayList)}</p><p class="hint">دوسي على الكارت لتعديل بيانات الخادم.</p></article>`;
     }).join('')||'<p>لسه مفيش خدام مسجلين.</p>';
@@ -24,8 +28,10 @@ export async function loadPeople(){
 function renderPerson(){
   $('passwordOnce').classList.add('hidden');$('passwordValue').textContent='';
   const form=$('servantForm'),id=$('servantPicker').value,p=people.find(p=>p.id===id);
-  form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.elements.honorific.value=p?.honorific||'';form.elements.period_id.value=p?.period_id||'';form.elements.served_count.value=p?.served_count??'';form.elements.per_paper.value='';form.elements.per_supplies.value='';$('servantUsage').textContent='';$('deleteServant').hidden=!p;$('resetUsage').hidden=!p;form.elements.reset_mode.value='weekly';
+  form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.elements.honorific.value=p?.honorific||'';form.elements.served_count.value=p?.served_count??'';form.elements.per_paper.value='';form.elements.per_supplies.value='';$('servantUsage').textContent='';$('deleteServant').hidden=!p;$('resetUsage').hidden=!p;form.elements.reset_mode.value='weekly';
   if(p)loadServantQuota(p.id);form.username.value=p?.username||'';form.username.readOnly=!!p;form.password.value='';form.password.required=!p;form.active.checked=p?.active??true;$('servantActive').hidden=!p;
+  const mineIds=new Set(stageLinks.filter(l=>l.servant_id===(p?.id||'')).map(l=>l.period_id));
+  $('servantStages').innerHTML=periods.map(x=>`<label class="service-day"><input type="checkbox" name="stage" value="${esc(x.id)}" ${mineIds.has(x.id)?'checked':''}>${esc(x.name)}</label>`).join('')||'<p>لسه مفيش مراحل.</p>';
   $('servantDays').innerHTML=days.map(d=>`<label class="service-day ${d===5?'friday':''}"><input type="checkbox" name="day" value="${d}" ${p?.allowed_days.includes(d)?'checked':''}>${DAYS[d]}</label>`).join('');
 }
 async function loadServantQuota(id){
@@ -114,8 +120,14 @@ export function initPeople(){
         return false;
       };
       const honorificSaved=await saveHonorific();
-      const periodId=f.elements.period_id.value||null;
-      if(id){const pr=await sb.from('profiles').update({period_id:periodId}).eq('id',id);if(pr.error)throw Error('period');}
+      const chosenStages=[...f.querySelectorAll('input[name=stage]:checked')].map(x=>x.value);
+      const periodId=chosenStages[0]||null;
+      if(id){
+        const pr=await sb.from('profiles').update({period_id:periodId}).eq('id',id);
+        if(pr.error)throw Error('period');
+        await sb.from('servant_stages').delete().eq('servant_id',id);
+        if(chosenStages.length){const ins=await sb.from('servant_stages').insert(chosenStages.map(pid=>({servant_id:id,period_id:pid})));if(ins.error)throw Error('stages');}
+      }
       if(id){
         const sc=f.elements.served_count.value.trim();
         const pr2=await sb.from('profiles').update({served_count:sc===''?null:Number(sc)}).eq('id',id);
