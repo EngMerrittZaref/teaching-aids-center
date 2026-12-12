@@ -7,10 +7,10 @@ export async function loadPeople(){
   const notice=$('servantNotice');
   try{
     const week=await sb.from('service_weekdays').select('isodow').order('isodow');if(week.error)throw week.error;days=week.data.map(d=>d.isodow);
-    const per=await sb.from('service_periods').select('id,name,starts_on').order('starts_on',{ascending:false});
+    const per=await sb.from('service_periods').select('id,name,sort_order').order('sort_order');
     if(per.error)throw per.error;periods=per.data;
     $('servantPeriod').innerHTML='<option value="">بدون فترة</option>'+periods.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
-    $('periodCards').innerHTML=periods.map(x=>`<article class="req"><h3>${esc(x.name)}</h3><p>تبدأ: <bdi>${esc(x.starts_on)}</bdi></p><button type="button" class="btn line small" data-remove-period="${esc(x.id)}" data-name="${esc(x.name)}">حذف الفترة</button></article>`).join('')||'<p>لسه مفيش فترات.</p>';
+    $('periodCards').innerHTML=periods.map(x=>`<article class="req"><h3>${esc(x.name)}</h3><button type="button" class="btn line small" data-rename-period="${esc(x.id)}" data-name="${esc(x.name)}">تغيير الاسم</button><button type="button" class="btn line small" data-remove-period="${esc(x.id)}" data-name="${esc(x.name)}">حذف المرحلة</button></article>`).join('')||'<p>لسه مفيش مراحل.</p>';
     const all=[];for(let i=0;;i+=100){const {data,error}=await sb.from('profiles').select('id,full_name,username,allowed_days,active,duty,honorific,period_id,served_count').eq('role','servant').order('full_name').order('id').range(i,i+99);if(error)throw error;all.push(...data);if(data.length<100)break;}
     people=all;const picker=$('servantPicker');picker.innerHTML='<option value="">إضافة خادم جديد</option>'+all.map(p=>`<option value="${esc(p.id)}">${esc(p.full_name)} (${esc(p.username)})</option>`).join('');
     $('servantCards').innerHTML=all.map(p=>`<article class="req"><h3>${esc(p.full_name)}</h3><p><bdi>${esc(p.username)}</bdi> · ${esc(DUTY[p.duty]||DUTY.servant)}${p.honorific?' · '+(p.honorific==='miss'?'ميس':'أنكل'):''} · ${p.active?'مفعّل':'موقوف'} · ${p.allowed_days.filter(d=>days.includes(d)).map(d=>DAYS[d]).join('، ')||'لم تُحدد أيام أسبوعية'}</p></article>`).join('')||'<p>لسه مفيش خدام مسجلين.</p>';
@@ -19,13 +19,13 @@ export async function loadPeople(){
 }
 function renderPerson(){
   const form=$('servantForm'),id=$('servantPicker').value,p=people.find(p=>p.id===id);
-  form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.elements.honorific.value=p?.honorific||'';form.elements.period_id.value=p?.period_id||'';form.elements.served_count.value=p?.served_count??'';form.elements.quota_paper.value='';form.elements.quota_supplies.value='';form.elements.per_paper.value='';form.elements.per_supplies.value='';$('servantUsage').textContent='';$('deleteServant').hidden=!p;
+  form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.elements.honorific.value=p?.honorific||'';form.elements.period_id.value=p?.period_id||'';form.elements.served_count.value=p?.served_count??'';form.elements.quota_paper.value='';form.elements.quota_supplies.value='';form.elements.per_paper.value='';form.elements.per_supplies.value='';$('servantUsage').textContent='';$('deleteServant').hidden=!p;$('resetUsage').hidden=!p;form.elements.reset_mode.value='weekly';
   if(p)loadServantQuota(p.id);form.username.value=p?.username||'';form.username.readOnly=!!p;form.password.value='';form.password.required=!p;form.active.checked=p?.active??true;$('servantActive').hidden=!p;
   $('servantDays').innerHTML=days.map(d=>`<label class="service-day ${d===5?'friday':''}"><input type="checkbox" name="day" value="${d}" ${p?.allowed_days.includes(d)?'checked':''}>${DAYS[d]}</label>`).join('');
 }
 async function loadServantQuota(id){
   const usage=await sb.rpc('servant_usage',{p_servant:id});
-  const q=await sb.from('servant_quotas').select('category,max_units,per_child,period_id').eq('servant_id',id);
+  const q=await sb.from('servant_quotas').select('category,max_units,per_child,period_id,reset_mode').eq('servant_id',id);
   const p=people.find(x=>x.id===id);
   const rows=(q.data||[]).filter(x=>x.period_id===(p?.period_id||null));
   const f=$('servantForm');
@@ -34,6 +34,7 @@ async function loadServantQuota(id){
     if(row.category==='supplies'){if(row.max_units!=null)f.elements.quota_supplies.value=row.max_units;if(row.per_child!=null)f.elements.per_supplies.value=row.per_child;}
   }
   const used=usage.data||{};const served=p?.served_count??0;
+  if(rows.length&&rows[0].reset_mode)$('servantForm').elements.reset_mode.value=rows[0].reset_mode;
   const cap=(row)=>row.max_units!=null?row.max_units:(row.per_child!=null?Math.floor(row.per_child*served):null);
   const bits=rows.map(row=>{const c=cap(row);if(c==null)return '';const u=(used[row.category]||0);const name=row.category==='paper'?'ورقيات':'مستهلكات';return `${name}: الحد ${c} · استخدم ${u} · باقي ${Math.max(c-u,0)}`;}).filter(Boolean);
   $('servantUsage').textContent=bits.length?bits.join(' — '):'';
@@ -46,6 +47,15 @@ export async function loadOccasions(){
 }
 export function initPeople(){
   $('servantPicker').onchange=renderPerson;
+  $('resetUsage').onclick=async()=>{
+    const id=$('servantPicker').value;if(!id)return;
+    if(!confirm('تصفير استهلاك الخادم ده؟ الحد هيرجع كامل من الآن.'))return;
+    $('resetUsage').disabled=true;
+    const {error}=await sb.from('servant_quotas').update({reset_at:new Date().toISOString()}).eq('servant_id',id);
+    $('servantNotice').textContent=error?'تعذر التصفير.':'تم تصفير الاستهلاك.';
+    if(!error)await loadServantQuota(id);
+    $('resetUsage').disabled=false;
+  };
   $('deleteServant').onclick=async()=>{
     const id=$('servantPicker').value,p=people.find(x=>x.id===id);if(!p)return;
     if(!confirm(`حذف حساب «${p.full_name}» نهائيًا؟ مش هيقدر يدخل الموقع تاني، وده مش بيتراجع.`))return;
@@ -86,7 +96,7 @@ export function initPeople(){
         for(const [cat,flatField,perField] of [['paper','quota_paper','per_paper'],['supplies','quota_supplies','per_supplies']]){
           const flat=f.elements[flatField].value.trim(), per=f.elements[perField].value.trim();
           if(flat===''&&per===''){await sb.from('servant_quotas').delete().eq('servant_id',id).eq('period_id',periodId).eq('category',cat);continue;}
-          const up=await sb.from('servant_quotas').upsert({servant_id:id,period_id:periodId,category:cat,max_units:flat===''?null:Number(flat),per_child:per===''?null:Number(per)},{onConflict:'servant_id,period_id,category'});
+          const up=await sb.from('servant_quotas').upsert({servant_id:id,period_id:periodId,category:cat,max_units:flat===''?null:Number(flat),per_child:per===''?null:Number(per),reset_mode:f.elements.reset_mode.value},{onConflict:'servant_id,period_id,category'});
           if(up.error)throw Error('quota');
         }
       }
@@ -97,12 +107,21 @@ export function initPeople(){
   };
   $('periodForm').onsubmit=async e=>{
     e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;
-    const {error}=await sb.from('service_periods').insert({name:f.name.value.trim(),starts_on:f.starts_on.value});
+    const {error}=await sb.from('service_periods').insert({name:f.name.value.trim(),sort_order:100});
     $('periodNotice').textContent=error?'تعذر حفظ الفترة. اتأكدي إن الاسم مش مكرر.':'تم حفظ الفترة.';
     if(!error){f.reset();await loadPeople();}
     b.disabled=false;
   };
   $('periodCards').onclick=async e=>{
+    const rn=e.target.closest('[data-rename-period]');
+    if(rn){
+      const name=(prompt('الاسم الجديد للمرحلة:',rn.dataset.name)||'').trim();
+      if(!name||name===rn.dataset.name)return;
+      const {error}=await sb.from('service_periods').update({name}).eq('id',rn.dataset.renamePeriod);
+      $('periodNotice').textContent=error?'تعذر تغيير الاسم.':'تم تغيير الاسم.';
+      if(!error)await loadPeople();
+      return;
+    }
     const b=e.target.closest('[data-remove-period]');if(!b)return;
     if(!confirm(`حذف فترة «${b.dataset.name}»؟ الخدام المرتبطين بيها هيبقوا بدون فترة، وحدود الاستهلاك بتاعتهم هتتمسح.`))return;
     b.disabled=true;
