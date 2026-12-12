@@ -20,11 +20,13 @@ Deno.serve(async req=>{
     const username=typeof payload.username==='string'?payload.username.trim().toLowerCase():'';
     const name=typeof payload.name==='string'?payload.name.trim():'';
     const days=payload.days;
+    const duty=['servant','period','centre'].includes(payload?.duty)?payload.duty:'servant';
     if(action!=='reset'&&(!pattern.test(username)||!name||name.length>120||!Array.isArray(days)||days.length>7||!days.every((x:unknown)=>Number.isInteger(x)&&Number(x)>=1&&Number(x)<=7)))return respond(400,{error:'input'});
+    if(payload?.duty!==undefined&&!['servant','period','centre'].includes(payload.duty))return respond(400,{error:'input'});
     if(action==='create'){
       const {data,error}=await client.auth.admin.createUser({email:`${username}@example.com`,password,email_confirm:true});
       if(error||!data.user)return respond(409,{error:'unavailable_username'});
-      const result=await client.from('profiles').insert({id:data.user.id,username,full_name:name,role:'servant',allowed_days:[...new Set(days)],active:true});
+      const result=await client.from('profiles').insert({id:data.user.id,username,full_name:name,role:'servant',duty,allowed_days:[...new Set(days)],active:true});
       if(result.error){await client.auth.admin.deleteUser(data.user.id);return respond(409,{error:'save'});}
       return respond(200,{ok:true});
     }
@@ -37,7 +39,7 @@ Deno.serve(async req=>{
       return error?respond(400,{error:'password'}):respond(200,{ok:true});
     }
     if(username!==target.username)return respond(400,{error:'immutable_username'});
-    const {error}=await client.from('profiles').update({full_name:name,allowed_days:[...new Set(days)],active:payload.active===true}).eq('id',id).eq('role','servant');
+    const {error}=await client.from('profiles').update({full_name:name,duty,allowed_days:[...new Set(days)],active:payload.active===true}).eq('id',id).eq('role','servant');
     return error?respond(409,{error:'save'}):respond(200,{ok:true});
   }catch{return respond(400,{error:'input'});}
 });
