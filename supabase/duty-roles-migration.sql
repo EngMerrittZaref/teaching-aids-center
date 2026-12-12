@@ -41,12 +41,12 @@ begin
     end if;
   else
     -- the centre responsible only records handing items out and taking them back
-    if not ((previous in ('pending','approved') and p_next='handed_over') or
+    if not ((previous in ('pending','approved','unreserved') and p_next='handed_over') or
             (previous='handed_over' and p_next='returned')) then
       raise exception 'invalid status transition' using errcode='22023';
     end if;
   end if;
-  if p_next in ('cancelled','returned','consumed') then
+  if p_next in ('cancelled','returned','consumed') and item ? 'item_id' then
     update public.items set held=held-(item->>'quantity')::integer,
       copies=copies-case when p_next='consumed' then (item->>'quantity')::integer else 0 end
       where id=(item->>'item_id')::uuid and held>=(item->>'quantity')::integer;

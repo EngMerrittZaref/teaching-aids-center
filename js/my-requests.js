@@ -9,8 +9,8 @@ if(session){
  const isCentre=duty==='centre';
  if(isCentre&&heading)heading.textContent='طلبات الخدام';
  function lineActions(r,index,i){
-   if(!isCentre||!i.item_id)return '';
-   if(i.state==='pending'||i.state==='approved')return `<button type="button" class="btn line small line-action" data-request="${esc(r.id)}" data-line="${index}" data-next="handed_over">تم التسليم</button>`;
+   if(!isCentre)return '';
+   if(i.state==='pending'||i.state==='approved'||i.state==='unreserved')return `<button type="button" class="btn line small line-action" data-request="${esc(r.id)}" data-line="${index}" data-next="handed_over">تم التسليم</button>`;
    if(i.state==='handed_over')return `<button type="button" class="btn line small line-action" data-request="${esc(r.id)}" data-line="${index}" data-next="returned">تسجيل الإرجاع</button>`;
    return '';
  }

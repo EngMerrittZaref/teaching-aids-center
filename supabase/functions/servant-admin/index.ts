@@ -8,9 +8,16 @@ Deno.serve(async req=>{
   try{
     const token=req.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1];
     if(!token)return respond(401,{error:'unauthorized'});
-    const client=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{autoRefreshToken:false,persistSession:false}});
-    const {data:{user},error:authError}=await client.auth.getUser(token);
-    if(authError||!user)return respond(401,{error:'unauthorized'});
+    const url=Deno.env.get('SUPABASE_URL')!, serviceKey=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const client=createClient(url,serviceKey,{auth:{autoRefreshToken:false,persistSession:false}});
+    let user:{id:string}|null=null;let authDetail='';
+    try{
+      const anonKey=Deno.env.get('PUBLISHABLE_KEY')||Deno.env.get('SUPABASE_ANON_KEY')||serviceKey;
+      const check=await fetch(url+'/auth/v1/user',{headers:{apikey:anonKey,Authorization:'Bearer '+token}});
+      if(check.ok){const u=await check.json();if(u&&u.id)user={id:u.id};}
+      else authDetail='auth '+check.status;
+    }catch(e){authDetail='auth error';}
+    if(!user)return respond(401,{error:'unauthorized',detail:authDetail});
     const {data:admin}=await client.from('profiles').select('role,active').eq('id',user.id).maybeSingle();
     if(admin?.role!=='admin'||!admin.active)return respond(403,{error:'forbidden'});
     const payload=await req.json();const action=payload?.action;
