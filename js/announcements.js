@@ -13,7 +13,15 @@ export async function loadAnnouncements(){
   const {data,error}=await sb.from('announcements').select('id,body,posted_at,live').order('posted_at',{ascending:false}).limit(8);
   if(error){$('announcementNotice').textContent='تعذر تحميل الرسائل.';return;}
   $('removeAnnouncement').disabled=!data.some(x=>x.live);
-  const archive=$('announcementArchive');archive.innerHTML='<h3>آخر الرسائل</h3>'+data.map(x=>`<article class="req"><strong>${esc(date.format(new Date(x.posted_at)))} · ${x.live?'ظاهرة الآن':'مؤرشفة'}</strong><p dir="auto">${esc(x.body)}</p><details data-announcement="${esc(x.id)}"><summary>مين ظهرت له الرسالة؟</summary><div></div></details></article>`).join('');
+  const archive=$('announcementArchive');archive.innerHTML='<h3>آخر الرسائل</h3>'+data.map(x=>`<article class="req"><strong>${esc(date.format(new Date(x.posted_at)))} · ${x.live?'ظاهرة الآن':'مؤرشفة'}</strong><p dir="auto">${esc(x.body)}</p><details data-announcement="${esc(x.id)}"><summary>مين ظهرت له الرسالة؟</summary><div></div></details>${x.live?"":"<button type=\"button\" class=\"btn line small\" data-delete-announcement=\""+esc(x.id)+"\">حذف الرسالة</button>"}</article>`).join('');
+  archive.onclick=async e=>{
+    const del=e.target.closest('[data-delete-announcement]');if(!del)return;
+    if(!confirm('حذف الرسالة القديمة نهائيًا من الأرشيف؟'))return;
+    del.disabled=true;
+    const {error}=await sb.from('announcements').delete().eq('id',del.dataset.deleteAnnouncement);
+    if(error){$('announcementNotice').textContent='تعذر حذف الرسالة.';del.disabled=false;return;}
+    $('announcementNotice').textContent='تم حذف الرسالة من الأرشيف.';await loadAnnouncements();
+  };
   for(const detail of archive.querySelectorAll('details')) detail.ontoggle=async()=>{
     if(!detail.open)return;
     const box=detail.querySelector('div');box.textContent='جاري التحميل…';

@@ -22,9 +22,19 @@ function requestCard(r){
     const actions=(ACTION[i.state]||[]).map(([key,label])=>`<button type="button" class="btn line small line-action" data-request="${esc(r.id)}" data-line="${index}" data-next="${key}">${label}</button>`).join('');
     return `<li><strong>${esc(i.item_name)}</strong><p>القسم: ${esc(sectionName(i.category))} · العدد: ${esc(i.quantity??'لا يوجد')}</p><p><span class="badge">${esc(STATE[i.state])}</span>${HOLDS.has(i.state)?` · المحجوز: ${esc(i.quantity)}`:''}</p>${i.details?`<p dir="auto">${esc(i.details)}</p>`:''}${actions?`<div class="line-actions">${actions}</div>`:''}</li>`;
   }).join('');
-  return `<article class="req"><header><h3>${esc(r.lesson)}</h3><span class="when">${esc(dateFmt.format(new Date(r.created_at)))}</span></header><p>${esc(r.requester_name)} · ${esc(PERIOD[r.period])} · تاريخ الخدمة: <bdi>${esc(r.needed_on)}</bdi></p>${r.occasion_name?`<p>المناسبة: ${esc(r.occasion_name)}${r.occasion_time?` · <bdi>${esc(r.occasion_time.slice(0,5))}</bdi>`:''}${r.sector?` · القطاع: ${esc(r.sector)}`:''}</p>${r.occasion_segment?`<p>الفقرة: ${esc(r.occasion_segment)}</p>`:''}`:''}<ol class="req-items">${lines}</ol></article>`;
+  return `<article class="req"><header><h3>${esc(r.lesson)}</h3><button type="button" class="btn line small" data-delete-request="${esc(r.id)}">حذف الطلب</button><span class="when">${esc(dateFmt.format(new Date(r.created_at)))}</span></header><p>${esc(r.requester_name)} · ${esc(PERIOD[r.period])} · تاريخ الخدمة: <bdi>${esc(r.needed_on)}</bdi></p>${r.occasion_name?`<p>المناسبة: ${esc(r.occasion_name)}${r.occasion_time?` · <bdi>${esc(r.occasion_time.slice(0,5))}</bdi>`:''}${r.sector?` · القطاع: ${esc(r.sector)}`:''}</p>${r.occasion_segment?`<p>الفقرة: ${esc(r.occasion_segment)}</p>`:''}`:''}<ol class="req-items">${lines}</ol></article>`;
 }
 async function takeAction(e){
+  const del=e.target.closest('[data-delete-request]');
+  if(del){
+    if(!confirm('حذف الطلب بالكامل؟ العدد المحجوز هيرجع للمخزون، والطلب نفسه مش هيتعوض.'))return;
+    del.disabled=true;
+    const {error}=await sb.rpc('delete_request',{p_id:del.dataset.deleteRequest});
+    if(error){$('notice').textContent='تعذر حذف الطلب.';del.disabled=false;return;}
+    $('notice').textContent='تم حذف الطلب ورجّعنا العدد للمخزون.';
+    catalogue=[];await loadRequests();
+    return;
+  }
   const button=e.target.closest('.line-action');if(!button)return;
   const next=button.dataset.next;
   if(['cancelled','returned','consumed'].includes(next) && !confirm(`${button.textContent}؟`))return;
@@ -176,7 +186,7 @@ async function init(){
   $('editItem').onchange=()=>{
     const f=$('itemForm'), id=$('editItem').value, item=catalogue.find(x=>x.id===id);
     keptPhotos=item?.image_paths?.length?[...item.image_paths]:item?.image_path?[item.image_path]:[];photoControls(item);
-    f.reset();$('editItem').value=id;$('itemHeading').textContent=item?'تعديل العنصر':'إضافة عنصر';$('itemNotice').textContent='';$('stockSummary').textContent=item?`الإجمالي: ${item.copies} · المتاح الآن: ${item.available_copies} · في الحجز أو التسليم: ${item.held}`:'';
+    f.reset();$('editItem').value=id;$('itemHeading').textContent=item?'تعديل العنصر':'إضافة عنصر';$('deleteItem').hidden=!item;$('itemNotice').textContent='';$('stockSummary').textContent=item?`الإجمالي: ${item.copies} · المتاح الآن: ${item.available_copies} · في الحجز أو التسليم: ${item.held}`:'';
     for(const k of ['category','title','description','occasion','status','copies','video_link']) if(item) f.elements[k].value=item[k]??'';
   };
   $('itemForm').onsubmit=saveItem;

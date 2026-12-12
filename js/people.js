@@ -15,7 +15,7 @@ export async function loadPeople(){
 }
 function renderPerson(){
   const form=$('servantForm'),id=$('servantPicker').value,p=people.find(p=>p.id===id);
-  form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.elements.honorific.value=p?.honorific||'';form.username.value=p?.username||'';form.username.readOnly=!!p;form.password.value='';form.password.required=!p;form.active.checked=p?.active??true;$('servantActive').hidden=!p;
+  form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.elements.honorific.value=p?.honorific||'';$('deleteServant').hidden=!p;form.username.value=p?.username||'';form.username.readOnly=!!p;form.password.value='';form.password.required=!p;form.active.checked=p?.active??true;$('servantActive').hidden=!p;
   $('servantDays').innerHTML=days.map(d=>`<label class="service-day ${d===5?'friday':''}"><input type="checkbox" name="day" value="${d}" ${p?.allowed_days.includes(d)?'checked':''}>${DAYS[d]}</label>`).join('');
 }
 export async function loadOccasions(){
@@ -25,6 +25,14 @@ export async function loadOccasions(){
 }
 export function initPeople(){
   $('servantPicker').onchange=renderPerson;
+  $('deleteServant').onclick=async()=>{
+    const id=$('servantPicker').value,p=people.find(x=>x.id===id);if(!p)return;
+    if(!confirm(`حذف حساب «${p.full_name}» نهائيًا؟ مش هيقدر يدخل الموقع تاني، وده مش بيتراجع.`))return;
+    $('deleteServant').disabled=true;
+    const {error}=await sb.rpc('delete_servant',{p_id:id});
+    if(error){$('servantNotice').textContent=error.message||'تعذر حذف الحساب.';$('deleteServant').disabled=false;return;}
+    $('servantNotice').textContent='تم حذف الحساب.';await loadPeople();$('deleteServant').disabled=false;
+  };
   $('servantForm').onsubmit=async e=>{
     e.preventDefault();const f=e.currentTarget,notice=$('servantNotice'),btn=f.querySelector('button');btn.disabled=true;notice.textContent='جاري الحفظ…';
     const id=$('servantPicker').value,username=f.username.value.trim().toLowerCase(),name=f.elements.full_name.value.trim(),password=f.password.value;
