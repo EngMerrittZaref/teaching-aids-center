@@ -4,6 +4,7 @@ const categoryKey = document.body.dataset.category || new URLSearchParams(locati
 const cat = catOf(categoryKey);
 
 let ALL = [];
+let showCounts = true;
 let term = '';
 
 (async function init() {
@@ -11,6 +12,11 @@ let term = '';
   if (!s) return;
   if(!CATEGORIES.some(c=>c.key===categoryKey)){location.replace('index.html');return;}
   renderHeader(categoryKey);
+  try{
+    const {data:cats}=await sb.from('catalog_categories').select('key,show_counts');
+    const row=(cats||[]).find(c=>c.key===categoryKey);
+    showCounts = row ? row.show_counts!==false : true;
+  }catch{showCounts=true;}
   document.title = `${cat.name} | مركز بصلئيل | بولاق الدكرور`;
   document.getElementById('catTitle').textContent = cat.name;
   document.getElementById('catSub').textContent = cat.desc;
@@ -48,6 +54,7 @@ async function load() {
 
 function stockBadge(it){
   const n=it.available_copies??0;
+  if(!showCounts) return n>0?'<span class="badge ok">متاح للطلب</span>':`<span class="badge off">غير متاح</span>${it.status==='maintenance'?statusBadge(it.status):''}`;
   return n>0?`<span class="badge ok">المتاح: ${esc(n)}</span>`:`<span class="badge off">غير متاح</span>${it.status==='maintenance'?statusBadge(it.status):''}`;
 }
 
@@ -73,7 +80,7 @@ function paint() {
     const badges = [
       stockBadge(it),
       it.occasion ? `<span class="badge">${esc(it.occasion)}</span>` : '',
-      (it.copies > 1) ? `<span class="badge">${it.copies} نسخ</span>` : ''
+      (showCounts && it.copies > 1) ? `<span class="badge">${it.copies} نسخ</span>` : ''
     ].filter(Boolean).join('');
     return `<button type="button" class="item" data-id="${esc(it.id)}">
       <div class="thumb">${thumb}${video}</div>

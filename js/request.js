@@ -1,3 +1,4 @@
+let CATS_SHOWN=[];
 import { sb, CATEGORIES, esc, renderHeader, requireAuth, getProfile } from './app.js';
 import { REQUEST_FORM_URL } from './config.js';
 const MAX_ITEMS=30;
@@ -60,6 +61,9 @@ async function init(){
   form.addEventListener('change',e=>{if(e.target.name==='needed_on')showSector();});
   moreDays.hidden=serviceChoices.children.length<=6;
   moreDays.onclick=()=>{const extra=[...serviceChoices.children].slice(6);for(const day of extra)day.hidden=false;moreDays.hidden=true;extra[0]?.querySelector('input').focus();};
+  let showCounts=true;
+  try{const {data:cats}=await sb.from('catalog_categories').select('key,show_counts');CATS_SHOWN=(cats||[]);}catch{}
+  function countsVisible(cat){const row=(CATS_SHOWN||[]).find(c=>c.key===cat);return row?row.show_counts!==false:true;}
   async function loadStock(){
     const next=new Map();
     for(let from=0;;from+=500){
@@ -101,7 +105,8 @@ async function init(){
       picker.replaceChildren(new Option('اختار عنصر',''));
       for(const entry of stock.values()) if(entry.category===field('category').value){
         const amount=entry.available_copies;
-        const option=new Option(`${entry.title} (${amount>0?'المتاح: '+qtyFormat.format(amount):'غير متاح'})`,entry.id);
+        const label=countsVisible(entry.category)?`${entry.title} (${amount>0?'المتاح: '+qtyFormat.format(amount):'غير متاح'})`:`${entry.title} (${amount>0?'متاح':'غير متاح'})`;
+        const option=new Option(label,entry.id);
         option.disabled=amount<=0; picker.add(option);
       }
       picker.add(new Option('احتياج غير موجود في الكتالوج','free'));
@@ -114,7 +119,7 @@ async function init(){
       const none=field('none');none.closest('label').hidden=!free;none.disabled=!free;
       const qty=field('quantity');qty.disabled=(!free&&!tracked)||(free&&none.checked);qty.required=!qty.disabled;
       qty.max=tracked?.available_copies??99999;
-      field('stockNote').textContent=tracked?`المتاح دلوقتي: ${qtyFormat.format(tracked.available_copies)}`:free?'البند ده مش هيحجز عدد من الكتالوج.':'';
+      field('stockNote').textContent=tracked?(countsVisible(tracked.category)?`المتاح دلوقتي: ${qtyFormat.format(tracked.available_copies)}`:'العدد متاح للطلب.'):free?'البند ده مش هيحجز عدد من الكتالوج.':'';
       field('stock').setCustomValidity(tracked && tracked.available_copies<=0?'العنصر غير متاح للطلب.':'');
     }
     field('none').onchange=state;field('stock').onchange=state;field('category').onchange=()=>{field('stock').value='';choices();};
