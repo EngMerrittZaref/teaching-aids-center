@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#7a1f2b">
+<link rel="icon" href="assets/church-logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+<title>الطلبات الدورية | مركز بصلئيل لوسائل الإيضاح والإبداع والابتكار</title></head><body><div id="site-head"></div><main class="wrap"><section class="page-head"><h1>الطلبات الدورية</h1><p>اكتب الاحتياج والفترة والعدد والتفاصيل. الطلب ظاهر لمسؤولة المركز بس.</p></section><form id="request" class="panel hidden"><div class="field"><label for="name">اسم الخادم</label><input id="name" name="requester_name" type="text" readonly maxlength="120" required></div><div class="field"><label for="period">الفترة</label><select id="period" name="period" required><option value="">اختار الفترة</option><option value="week">أسبوعية</option><option value="month">شهرية</option><option value="year">سنوية</option><option value="other">فترة أخرى</option></select></div><div class="field"><label for="date">مطلوب يوم (اختياري)</label><input id="date" name="needed_on" type="date"></div><div class="field"><label for="category">القسم</label><select id="category" name="category" required></select></div><div class="field"><label for="item">الاحتياج</label><input id="item" name="item_name" type="text" maxlength="160" required></div><div class="field"><label for="quantity">العدد</label><input id="quantity" name="quantity" type="number" min="1" max="99999" step="1" required><label><input id="noQty" type="checkbox"> لا يوجد عدد محدد</label></div><div class="field"><label for="details">التفاصيل</label><textarea id="details" name="details" maxlength="1500" placeholder="مثلاً: اسم الدرس أو المناسبة، والمقاس أو اللون لو مهم."></textarea></div><p id="notice" role="status"></p><button type="submit" class="btn">إرسال الطلب</button></form></main><footer>مركز بصلئيل لوسائل الإيضاح والإبداع والابتكار · كنيسة القديسة العذراء مريم والشهيد أبانوب</footer><script type="module" src="js/request.js"></script></body></html>
