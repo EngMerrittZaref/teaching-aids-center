@@ -37,8 +37,9 @@ export function updateServedPreview(){
   if(!chosen.length){$('servantServed').textContent='اختاري الفترة الأول، وعدد المخدومين هيتحدد منها.';return;}
   const missing=chosen.filter(x=>x.served_count==null).map(x=>x.name);
   const total=chosen.reduce((a,x)=>a+(x.served_count||0),0);
-  const bits=chosen.map(x=>`${x.name}${x.note?` (${x.note})`:''}: ${x.served_count==null?'لسه ما اتحددش':x.served_count+' مخدوم'}`);
-  $('servantServed').textContent=`عدد المخدومين ${chosen.length>1?'(مجموع الفترات)':''}: ${total} — `+bits.join(' + ')+(missing.length?` · اكتبي عدد المخدومين لفترة ${missing.join('، ')} تحت عشان الحدود تتحسب.`:'');
+  const bits=chosen.map(x=>`${x.name}${x.note?` (${x.note})`:''}: ${x.served_count==null?'محددش عدد المخدومين':x.served_count+' مخدوم'}`);
+  const head=missing.length?'عدد المخدومين مش كامل':'عدد المخدومين '+(chosen.length>1?'(مجموع الفترات): '+total:'');
+  $('servantServed').textContent=head+' — '+bits.join(' + ')+(missing.length?` · اكتبي عدد المخدومين في «تعديل الفترة» عشان الحدود تتحسب.`:'');
 }
 function renderPerson(){
   $('passwordOnce').classList.add('hidden');$('passwordValue').textContent='';
@@ -64,11 +65,14 @@ async function loadServantQuota(id){
     if(row.category==='paper'&&row.per_child!=null)f.elements.per_paper.value=row.per_child;
     if(row.category==='supplies'&&row.per_child!=null)f.elements.per_supplies.value=row.per_child;
   }
-  const used=usage.data||{};const base=[...myPeriods].reduce((a,pid)=>a+((periods.find(x=>x.id===pid)||{}).served_count||0),0);
+  const used=usage.data||{};
+  const vals=[...myPeriods].map(pid=>(periods.find(x=>x.id===pid)||{}).served_count);
+  const missing=v=>v==null;
+  const base=vals.length&&!vals.some(missing)?vals.reduce((a,b)=>a+b,0):null;
   if(rows.length&&rows[0].reset_mode)$('servantForm').elements.reset_mode.value=rows[0].reset_mode;
   const seen=new Set();
-  const bits=rows.filter(row=>{const k=row.category;if(seen.has(k))return false;seen.add(k);return true;}).map(row=>{const c=row.per_child!=null?Math.floor(row.per_child*base):null;if(c==null)return '';const u=(used[row.category]||0);const name=row.category==='paper'?'ورقيات':'مستهلكات';return `${name}: الحد ${c} · استخدم ${u} · باقي ${Math.max(c-u,0)}`;}).filter(Boolean);
-  $('servantUsage').textContent=bits.length?bits.join(' — '):'';
+  const bits=rows.filter(row=>{const k=row.category;if(seen.has(k))return false;seen.add(k);return true;}).map(row=>{const c=(row.per_child!=null&&base!=null)?Math.floor(row.per_child*base):null;if(c==null)return '';const u=(used[row.category]||0);const name=row.category==='paper'?'ورقيات':'مستهلكات';return `${name}: الحد ${c} · استخدم ${u} · باقي ${Math.max(c-u,0)}`;}).filter(Boolean);
+  $('servantUsage').textContent=bits.length?bits.join(' — '):(myPeriods.size&&base==null?'محددش عدد المخدومين في الفترة، فالحد مش محسوب لحد ما تكتبيه.':'');
 }
 
 export async function loadOccasions(){

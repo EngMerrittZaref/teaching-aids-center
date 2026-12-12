@@ -1,6 +1,6 @@
-import {initCurriculum,loadCurriculum} from './curriculum.js?v=2';
+import {initCurriculum,loadCurriculum} from './curriculum.js?v=3';
 import {initAnnouncements,loadAnnouncements} from './announcements.js?v=2';
-import {initPeople,loadPeople,loadOccasions} from './people.js?v=7';
+import {initPeople,loadPeople,loadOccasions} from './people.js?v=9';
 import {sb, CATEGORIES, catOf, esc, renderHeader, requireAdmin} from './app.js';
 const $=id=>document.getElementById(id);
 const PERIOD={week:'أسبوعية',month:'شهرية',year:'سنوية',other:'أخرى'};
@@ -168,12 +168,29 @@ async function saveItem(e){
   }catch(err){if(added.length)await bucket.remove(added);note.textContent=err instanceof Error?err.message:'تعذر الحفظ.';}
   finally{btn.disabled=false;}
 }
+function upgradeSelects(root=document){
+  root.querySelectorAll('select').forEach(sel=>{
+    if(sel.dataset.chips==='1')return;
+    sel.dataset.chips='1';
+    const wrap=document.createElement('div');wrap.className='chips';
+    sel.insertAdjacentElement('afterend',wrap);
+    sel.classList.add('select-hidden');
+    const rebuild=()=>{
+      wrap.innerHTML=[...sel.options].map(o=>`<button type="button" class="chip${o.value===sel.value?' on':''}" data-v="${esc(o.value)}">${esc(o.textContent)}</button>`).join('');
+      wrap.hidden=!sel.options.length;
+    };
+    wrap.addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;sel.value=b.dataset.v;rebuild();sel.dispatchEvent(new Event('change',{bubbles:true}));});
+    sel.addEventListener('change',rebuild);
+    new MutationObserver(rebuild).observe(sel,{childList:true});
+    rebuild();
+  });
+}
 async function init(){
   if(!await requireAdmin())return;
   renderHeader('admin'); $('admin').classList.remove('hidden');
   const tabs={items:'showItems',requests:'showRequests',lessonSummary:'showLessons',servants:'showServants',occasions:'showOccasions',announcements:'showAnnouncements',curriculum:'showCurriculum'};
   const show=id=>{for(const [section,button] of Object.entries(tabs)){$(section).classList.toggle('hidden',section!==id);$(button).classList.toggle('on',section===id);}};
-  initPeople();initAnnouncements();initCurriculum();
+  initPeople();initAnnouncements();initCurriculum();upgradeSelects();
   $('showCurriculum').onclick=()=>{show('curriculum');loadCurriculum();};
   $('showAnnouncements').onclick=()=>{show('announcements');loadAnnouncements();};
   $('showServants').onclick=()=>{show('servants');loadPeople();};
@@ -182,7 +199,7 @@ async function init(){
   $('showRequests').onclick=()=>show('requests');
   $('showLessons').onclick=()=>{show('lessonSummary');loadLessons();};
   $('filter').onchange=()=>loadRequests();let timer;$('lessonFilter').oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>loadRequests(),250);};$('results').onclick=takeAction; $('more').onclick=()=>loadRequests(false); $('export').onclick=download;
-  $('itemCategory').innerHTML='<option value="">اختاري القسم</option>'+CATEGORIES.map(c=>`<option value="${c.key}">${esc(c.name)}</option>`).join('');
+  $('itemCategory').innerHTML='<option value="">اختاري القسم</option>'+CATEGORIES.map(c=>`<option value="${c.key}">${esc(c.name)}</option>`).join('');$('itemCategory').value=CATEGORIES[0]?.key||'';upgradeSelects();
   $('editItem').onchange=()=>{
     const f=$('itemForm'), id=$('editItem').value, item=catalogue.find(x=>x.id===id);
     keptPhotos=item?.image_paths?.length?[...item.image_paths]:item?.image_path?[item.image_path]:[];photoControls(item);
