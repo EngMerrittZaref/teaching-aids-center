@@ -2,7 +2,7 @@ import { sb, renderHeader, CATEGORIES, getProfile } from './app.js';
 renderHeader('login');
 const form = document.querySelector('#login');
 const notice = document.querySelector('#notice');
-const allowed = new Set(['index.html','request.html','admin.html',...CATEGORIES.map(c=>c.page)]);
+const allowed = new Set(['index.html','bezalel.html','request.html','admin.html',...CATEGORIES.map(c=>c.page)]);
 const next = new URLSearchParams(location.search).get('next') || 'index.html';
 const [page,query] = next.split('?');
 const dest = allowed.has(page) ? page + (query ? '?' + new URLSearchParams(query) : '') : 'index.html';

@@ -76,7 +76,7 @@ export async function getProfile() {
 export function renderHeader(active) {
   const host = document.getElementById('site-head');
   if (!host) return;
-  const tabs = [{ key: 'home', name: 'الرئيسية', page: 'index.html' }]
+  const tabs = [{ key: 'home', name: 'الرئيسية', page: 'index.html' }, { key: 'bezalel', name: 'بصلئيل', page: 'bezalel.html' }]
     .concat(CATEGORIES.map(c => ({ key: c.key, name: c.name, page: c.page })));
   host.innerHTML = `
     <header class="site-head">

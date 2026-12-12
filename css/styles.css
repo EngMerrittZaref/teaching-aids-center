@@ -162,3 +162,9 @@ input:disabled{background:#f0eeea;color:#6f635c}
 .hero .hero-location{font-size:12px;margin-top:3px}
 .hero, .brand-text strong{overflow-wrap:break-word}
 .brand-text strong{max-width:440px}
+.story{padding-top:22px;max-width:980px}
+.story h1{color:var(--brand-dark);font-size:clamp(21px,5vw,31px);line-height:1.5;margin:0 0 16px;text-align:center}
+.story-image{display:block;width:100%}
+.story-image img{width:100%;height:auto}
+.story-note{font-size:13px;color:var(--muted);text-align:center}
+.story-link{text-align:center;margin:12px auto 2px}
