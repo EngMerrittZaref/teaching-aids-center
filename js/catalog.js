@@ -1,6 +1,6 @@
 import { sb, CATEGORIES, STAGES, STATUS, catOf, esc, renderHeader, requireAuth, statusBadge } from './app.js';
 
-const categoryKey = document.body.dataset.category;
+const categoryKey = document.body.dataset.category || new URLSearchParams(location.search).get('section');
 const cat = catOf(categoryKey);
 
 let ALL = [];
@@ -10,6 +10,7 @@ let stage = '';
 (async function init() {
   const s = await requireAuth();
   if (!s) return;
+  if(!CATEGORIES.some(c=>c.key===categoryKey)){location.replace('index.html');return;}
   renderHeader(categoryKey);
   document.title = `${cat.name} - مركز وسائل الإيضاح`;
   document.getElementById('catTitle').textContent = cat.name;
@@ -38,7 +39,7 @@ async function load() {
   const grid = document.getElementById('grid');
   grid.innerHTML = '<div class="empty">بنجهّز العناصر…</div>';
   const { data, error } = await sb.from('items')
-    .select('id, category, title, description, stage, occasion, status, copies, image_path, video_path, sort_order')
+    .select('id, category, title, description, stage, occasion, status, copies, image_path, video_path, audio_path, video_link, sort_order')
     .eq('category', categoryKey)
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: false });
@@ -76,7 +77,7 @@ function paint() {
     const thumb = it.image_url
       ? `<img src="${esc(it.image_url)}" alt="${esc(it.title)}" loading="lazy">`
       : `<span>${cat.icon}</span>`;
-    const video = it.video_path ? `<span class="play">▶ فيديو</span>` : '';
+    const video = (it.video_path||it.video_link||it.audio_path) ? `<span class="play">${it.video_path||it.video_link?'▶ فيديو':'♪ صوت'}</span>` : '';
     const badges = [
       statusBadge(it.status),
       it.stage ? `<span class="badge">${esc(it.stage)}</span>` : '',
@@ -111,12 +112,14 @@ async function openItem(it) {
     ov.addEventListener('click', e => { if (e.target === ov) close(); });
     document.body.appendChild(ov);
   }
-  const paths=[it.image_path,it.video_path].filter(Boolean);
+  const paths=[it.image_path,it.video_path,it.audio_path].filter(Boolean);
   const signed=paths.length ? await sb.storage.from('catalog-media').createSignedUrls(paths,600) : {data:[]};
   const urls=new Map((signed.data||[]).map(r=>[r.path,r.signedUrl]));
   if(!ov.isConnected) return;
   const url=urls.get(it.video_path);
   const vid=url ? videoTag(url) : (it.video_path?'<p>تعذر تحميل الفيديو. حاولي مرة تانية.</p>':'');
+  const audio=urls.get(it.audio_path);
+  const external=it.video_link?externalVideo(it.video_link):null;
   it.image_url=urls.get(it.image_path)||it.image_url;
   const img = it.image_url ? `<img src="${esc(it.image_url)}" alt="${esc(it.title)}" style="width:100%;border-radius:12px;margin-bottom:10px">` : '';
   ov.innerHTML = `<div style="background:#fff;border-radius:18px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:14px">
@@ -124,7 +127,7 @@ async function openItem(it) {
       <b style="font-size:16px">${esc(it.title)}</b>
       <button class="x" aria-label="إغلاق">×</button>
     </div>
-    ${vid}${img}
+    ${vid}${audio?`<audio controls preload="metadata" src="${esc(audio)}" class="catalog-audio"></audio>`:''}${external?`<a class="btn line" href="${esc(external)}" target="_blank" rel="noopener noreferrer">فتح رابط الفيديو</a>`:''}${img}
     ${it.description ? `<p style="margin:0 0 8px;font-size:14px;color:#4a403b">${esc(it.description)}</p>` : ''}
     <div class="meta" style="margin-bottom:10px">${statusBadge(it.status)}
       ${it.stage ? `<span class="badge">${esc(it.stage)}</span>` : ''}
@@ -139,4 +142,8 @@ async function openItem(it) {
 function videoTag(url) {
   const u = String(url);
   return `<video src="${esc(u)}" controls playsinline preload="metadata" style="width:100%;border-radius:12px;margin-bottom:10px"></video>`;
+}
+
+function externalVideo(value){
+  try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}
 }

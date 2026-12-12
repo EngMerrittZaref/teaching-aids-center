@@ -14,6 +14,10 @@ function categoryIcon(key) {
     puppets:'<path d="M7.5 8a3 3 0 1 1 3-3M16.5 8a3 3 0 1 0-3-3M8 17l-3 3m11-3 3 3"/><circle cx="12" cy="12" r="6"/><path d="M10 12h.01m4 0h.01m-4 2.5q2 2 4 0"/>',
     games:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7.5 7.5h.01m9 0h.01m-4.5 4.5h.01m-4.5 4.5h.01m9 0h.01"/>',
     materials:'<path d="M12 3 3 8l9 5 9-5-9-5ZM3 12l9 5 9-5m-18 4 9 5 9-5"/>',
+    av:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+    paper:'<path d="M6 3h9l3 3v15H6zM14 3v5h4m-9 4h6m-6 4h6"/>',
+    supplies:'<path d="M3 8h18v12H3zM3 8l4-4h10l4 4m-12 4h6"/>',
+    costumes:'<path d="m8 4-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3c-1 3-7 3-8 0Z"/>',
     tools:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8.2 8.2 12.3 12.3M8.2 15.8 20.5 3.5"/>'
   };
   return `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key]}</svg>`;
@@ -24,8 +28,12 @@ export const CATEGORIES = [
   { key: 'puppets',   name: 'عرائس اليد',  icon: categoryIcon('puppets'), desc: 'عرائس يد للعرض',        page: 'puppets.html' },
   { key: 'games',     name: 'الألعاب',       icon: categoryIcon('games'), desc: 'ألعاب بالصور والفيديو', page: 'games.html' },
   { key: 'materials', name: 'الخامات',       icon: categoryIcon('materials'), desc: 'خامات ومستلزمات',       page: 'materials.html' },
-  { key: 'tools',     name: 'الأدوات',       icon: categoryIcon('tools'), desc: 'أدوات العمل',           page: 'tools.html' }
-];
+  { key: 'tools',     name: 'الأدوات',       icon: categoryIcon('tools'), desc: 'أدوات العمل',           page: 'tools.html' },
+  { key: 'av', name: 'صوتيات ومرئيات', icon: categoryIcon('av'), desc: 'تسجيلات صوتية وفيديوهات' },
+  { key: 'paper', name: 'ورقيات', icon: categoryIcon('paper'), desc: 'أنشطة ومواد مطبوعة' },
+  { key: 'supplies', name: 'مستهلكات', icon: categoryIcon('supplies'), desc: 'مستلزمات تُستهلك أثناء الأنشطة' },
+  { key: 'costumes', name: 'أزياء الشخصيات', icon: categoryIcon('costumes'), desc: 'أزياء للعروض والتمثيل' }
+].map(c=>({...c,page:c.page||`catalogue.html?section=${c.key}`}));
 
 export const STATUS = {
   available:   { label: 'متاح',          cls: 'ok' },
