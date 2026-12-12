@@ -35,10 +35,19 @@ export function initPeople(){
       if(!name)throw Error('Name');
       const {data,error}=await sb.functions.invoke('servant-admin',{body:{action:id?'edit':'create',id,username,name,days,duty,honorific,active:f.active.checked,...(!id?{password}:{})}});
       if(error||!data?.ok)throw Error('Save');
-      const saveHonorific=async()=>{const res=id?await sb.from('profiles').update({honorific}).eq('id',id):await sb.from('profiles').update({honorific}).eq('username',username);if(res.error)throw Error('honorific');};
-      await saveHonorific();
+      const saveHonorific=async()=>{
+        for(let attempt=0;attempt<2;attempt++){
+          const filter=id?{column:'id',value:id}:{column:'username',value:username};
+          const res=await sb.from('profiles').update({honorific}).eq(filter.column,filter.value);
+          if(res.error)continue;
+          const check=await sb.from('profiles').select('honorific').eq(filter.column,filter.value).maybeSingle();
+          if(!check.error&&((check.data?.honorific??null)===honorific))return true;
+        }
+        return false;
+      };
+      const honorificSaved=await saveHonorific();
       if(id&&password){const reset=await sb.functions.invoke('servant-admin',{body:{action:'reset',id,password}});if(reset.error||!reset.data?.ok){await loadPeople();notice.textContent='اتحفظت بيانات الحساب، لكن كلمة المرور ما اتغيرتش.';return;}}
-      await loadPeople();notice.textContent='تم حفظ الحساب.';
+      await loadPeople();notice.textContent=honorificSaved?'تم حفظ الحساب.':'اتحفظ الحساب، لكن اللقب ما اتحفظش. افتحي الحساب تاني واحفظيه.';
     }catch{notice.textContent='تعذر حفظ الحساب. راجعي البيانات وتأكدي إن اسم المستخدم مش مكرر.';}
     finally{f.password.value='';btn.disabled=false;}
   };
