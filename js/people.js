@@ -18,6 +18,7 @@ export async function loadPeople(){
   }catch{notice.textContent='تعذر تحميل حسابات الخدام.';}
 }
 function renderPerson(){
+  $('passwordOnce').classList.add('hidden');$('passwordValue').textContent='';
   const form=$('servantForm'),id=$('servantPicker').value,p=people.find(p=>p.id===id);
   form.elements.full_name.value=p?.full_name||'';form.elements.duty.value=p?.duty||'servant';form.elements.honorific.value=p?.honorific||'';form.elements.period_id.value=p?.period_id||'';form.elements.served_count.value=p?.served_count??'';form.elements.quota_paper.value='';form.elements.quota_supplies.value='';form.elements.per_paper.value='';form.elements.per_supplies.value='';$('servantUsage').textContent='';$('deleteServant').hidden=!p;$('resetUsage').hidden=!p;form.elements.reset_mode.value='weekly';
   if(p)loadServantQuota(p.id);form.username.value=p?.username||'';form.username.readOnly=!!p;form.password.value='';form.password.required=!p;form.active.checked=p?.active??true;$('servantActive').hidden=!p;
@@ -47,6 +48,16 @@ export async function loadOccasions(){
 }
 export function initPeople(){
   $('servantPicker').onchange=renderPerson;
+  $('showPassword').onclick=()=>{
+    const field=$('servantForm').elements.password;
+    field.type=field.type==='password'?'text':'password';
+    $('showPassword').textContent=field.type==='password'?'إظهار':'إخفاء';
+  };
+  $('copyPassword').onclick=async()=>{
+    const value=$('passwordValue').textContent;
+    try{await navigator.clipboard.writeText(value);$('copyPassword').textContent='تم النسخ ✓';setTimeout(()=>{$('copyPassword').textContent='نسخ كلمة المرور';},2500);}
+    catch{const range=document.createRange();range.selectNodeContents($('passwordValue'));const sel=getSelection();sel.removeAllRanges();sel.addRange(range);$('copyPassword').textContent='حددي الكلمة وانسخيها';}
+  };
   $('resetUsage').onclick=async()=>{
     const id=$('servantPicker').value;if(!id)return;
     if(!confirm('تصفير استهلاك الخادم ده؟ الحد هيرجع كامل من الآن.'))return;
@@ -101,7 +112,9 @@ export function initPeople(){
         }
       }
       if(id&&password){const reset=await sb.functions.invoke('servant-admin',{body:{action:'reset',id,password}});if(reset.error||!reset.data?.ok){await loadPeople();notice.textContent='اتحفظت بيانات الحساب، لكن كلمة المرور ما اتغيرتش.';return;}}
-      await loadPeople();notice.textContent=honorificSaved?'تم حفظ الحساب.':'اتحفظ الحساب، لكن اللقب ما اتحفظش. افتحي الحساب تاني واحفظيه.';
+      await loadPeople();
+      notice.textContent=honorificSaved?'تم حفظ الحساب.':'اتحفظ الحساب، لكن اللقب ما اتحفظش. افتحي الحساب تاني واحفظيه.';
+      if(password){$('passwordValue').textContent=password;$('passwordOnce').classList.remove('hidden');$('copyPassword').textContent='نسخ كلمة المرور';$('passwordOnce').scrollIntoView({behavior:'smooth',block:'center'});}
     }catch{notice.textContent='تعذر حفظ الحساب. راجعي البيانات وتأكدي إن اسم المستخدم مش مكرر.';}
     finally{f.password.value='';btn.disabled=false;}
   };
