@@ -2,6 +2,12 @@
 const SECTIONS={masks:'الماسكات',puppets:'عرائس اليد',games:'الألعاب',materials:'الخامات',tools:'الأدوات',av:'صوتيات ومرئيات',paper:'ورقيات',supplies:'مستهلكات',costumes:'أزياء الشخصيات',other:'أخرى'};
 const PERIODS={week:'أسبوعي',occasion:'مناسبات'};
 const STATES={pending:'في انتظار الموافقة',approved:'تمت الموافقة',handed_over:'تم التسليم',returned:'تم الإرجاع',cancelled:'ملغي',consumed:'تم الاستهلاك',unreserved:'بدون حجز'};
+function onOpen(){
+  SpreadsheetApp.getUi().createMenu('بصلئيل')
+    .addItem('تحديث الآن','refresh')
+    .addItem('تفعيل التحديث التلقائي كل ١٥ دقيقة','install')
+    .addToUi();
+}
 function install(){
   refresh();
   for(const t of ScriptApp.getProjectTriggers())if(t.getHandlerFunction()==='refresh')ScriptApp.deleteTrigger(t);
