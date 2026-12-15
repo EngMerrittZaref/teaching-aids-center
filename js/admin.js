@@ -207,6 +207,18 @@ async function init(){
     for(const k of ['category','title','description','occasion','status','copies','video_link']) if(item) f.elements[k].value=item[k]??'';
   };
   $('itemForm').onsubmit=saveItem;
+  $('deleteItem').onclick=async()=>{
+    const id=$('editItem').value,item=catalogue.find(x=>x.id===id);if(!item)return;
+    if(!confirm(`حذف «${item.title}» نهائيًا مع صوره وملفاته؟ مش بيترجع.`))return;
+    const btn=$('deleteItem');btn.disabled=true;
+    const {error}=await sb.from('items').delete().eq('id',id);
+    if(error){$('itemNotice').textContent=error.message||'تعذر حذف العنصر.';btn.disabled=false;return;}
+    const files=[...(item.image_paths?.length?item.image_paths:(item.image_path?[item.image_path]:[])),...['video_path','audio_path'].map(k=>item[k]).filter(Boolean)];
+    if(files.length)await sb.storage.from('catalog-media').remove(files);
+    keptPhotos=[];$('existingPhotos').replaceChildren();$('editItem').value='';
+    await loadItems();$('itemHeading').textContent='إضافة عنصر';$('deleteItem').hidden=true;$('itemNotice').textContent='تم حذف العنصر.';
+    btn.disabled=false;
+  };
   loadRequests();
 }
 init();

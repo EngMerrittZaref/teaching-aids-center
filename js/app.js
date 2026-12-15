@@ -95,6 +95,7 @@ export function renderHeader(active) {
           </span>
         </a>
         <div class="head-actions">
+          <a class="btn-ghost hidden" id="itemsLink" href="manage-items.html">إدارة الأدوات</a>
           <a class="btn-ghost hidden" id="adminLink" href="admin.html">لوحة الإدارة</a>
           <button class="btn-ghost" id="authBtn">دخول</button>
         </div>
@@ -130,12 +131,14 @@ function showWelcome(host){
 async function wireHeader() {
   const btn = document.getElementById('authBtn');
   const adminLink = document.getElementById('adminLink');
+  const itemsLink = document.getElementById('itemsLink');
   const s = await getSession();
   if (s) {
     btn.textContent = 'خروج';
     btn.onclick = async () => { await sb.auth.signOut({scope:'local'}); location.href = 'login.html'; };
     const p = await getProfile();
     if (p && p.role === 'admin') adminLink.classList.remove('hidden');
+    if (p && (p.role === 'admin' || p.duty === 'centre') && itemsLink) itemsLink.classList.remove('hidden');
   } else {
     btn.textContent = 'دخول';
     btn.onclick = () => { location.href = 'login.html?next=' + encodeURIComponent(currentPage()); };
